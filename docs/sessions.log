@@ -658,3 +658,51 @@ candidate). No active-version guard added to uninstall (separate decision).
 
 NOT COMMITTED (per AGENTS.md: wait for user verification).
 Suggested: `feat: prefer installed versions for lts/latest targets`
+2026-10-27 23:09
+Feature: `--dry-run` plan preview for state-changing commands
+
+Decision: one global `-n`/`--dry-run` flag, scoped to state-changing commands
+(user choice), not per-command flags. A JSON plan was offered and deferred.
+
+Behavior:
+- install: version, archive, URL, cache hit/miss, destination, or
+  "skip: already installed".
+- uninstall: resolved version + path, plus a warning when it is the current
+  default.
+- use/default: old -> new `defaults.<rt>` and the config path.
+- alias/unalias: old -> new `aliases.<name>` and the config path.
+- cache clean: each directory/file with recursive file count and size.
+- run/exec: rejected with ROSE-E2002 (exit 2); no child is spawned.
+- read-only commands ignore the flag.
+- pickers are not previewed: an explicit target is required (ROSE-E2000).
+- plans go to stdout; errors and batch summaries stay on stderr.
+
+Read-only guarantee: no download, unpack, tmp staging, config write, or index
+cache write. `index_cache::load_read_only` reuses fresh/stale caches and
+fetches a cold index into memory without caching it. `plan_install` resolves
+through `resolve_version_with(..., read_only = true)`; `use`/`uninstall` use
+`selection::resolve_prefer_installed_read_only`, so even the LTS membership
+lookup never caches.
+
+Implementation:
+- cli.rs: global `dry_run` field, `-n`/`--dry-run`.
+- commands/plan.rs: banner, size/recursive-usage helpers, shared
+  needs-target and unsupported errors (new ROSE-E2002).
+- runtimes: `Backend::fetch_index_read_only`, `resolve_spec_read_only`,
+  `InstallPlan` + `plan_install`, `ensure_installed` shared by uninstall and
+  the dry run, and `resolve_prefer_installed_read_only`.
+- commands/install, uninstall, use_, alias, cache: plan branches.
+- main.rs: dispatch passes `dry_run`; run/exec reject it.
+- intl en-IN: plan strings; docs USAGE/ARCHITECTURE/README.
+
+Tests: 38 passed (dry-run flag positions, read-only cache behavior,
+size/usage formatting, exact-patch plan). `cargo +stable-x86_64-pc-windows-gnu
+check --all-targets` clean with `RUSTFLAGS=-D warnings`.
+
+Manual check (temp ROSE_HOME, fake versions/config/archive): all plan paths,
+batch failure summary, picker rejection, run/exec E2002, ls pass-through,
+`use node@lts` on a cold cache; config hash unchanged, no cache dir created,
+no tmp dir.
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `feat: add --dry-run plan preview for state-changing commands`

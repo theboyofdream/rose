@@ -26,10 +26,69 @@ are in [DEVELOPMENT.md](DEVELOPMENT.md).
 | `doctor`           | none                                    |
 | `ui`               | none                                    |
 
-Global options: `--lang <LOCALE>`, `-h`/`--help`, `-V`/`--version`.
+Global options: `--lang <LOCALE>`, `-n`/`--dry-run`, `-h`/`--help`,
+`-V`/`--version`. Every implemented state-changing command accepts
+`--dry-run`; see [Dry run](#dry-run).
 
 The last five commands (`setup`, `pin`, `unpin`, `doctor`, `ui`) parse but
 print "not implemented yet" (exit 1).
+
+## Dry run
+
+```sh
+rose --dry-run install node@20       # -n also works
+rose install node@20 --dry-run       # so does the trailing form
+rose use 20 -n
+rose uninstall node@20 -n
+rose alias lts 20 -n
+rose cache clean -n
+```
+
+Each supported command resolves its targets and prints the plan instead of
+executing it:
+
+```text
+PLAN (dry run - nothing changed)
+  install node@20
+    version  20.19.0
+    archive  node-v20.19.0-win-x64.zip
+    url      https://nodejs.org/dist/v20.19.0/node-v20.19.0-win-x64.zip
+    cache    miss (download required)
+    dest     ~/.rose/versions/node/20.19.0
+```
+
+```text
+PLAN (dry run - nothing changed)
+  use 20
+    version  20.19.0
+    set      defaults.node  18.20.4 -> 20.19.0
+    write    ~/.rose/config.toml
+```
+
+```text
+PLAN (dry run - nothing changed)
+  cache clean
+    remove   ~/.rose/cache/dist  (3 item(s), 74.1 MiB)
+    remove   ~/.rose/cache/node-index.json  (1 item, 1.2 MiB)
+```
+
+Rules:
+
+- Supported: `install`, `uninstall`, `use`, `default`,
+  `alias <name> <spec>`, `unalias`, and `cache clean`.
+- Nothing is written: no downloads, no unpack, no `config.toml` change, and no
+  index cache file. A cold index is fetched into memory only; a stale cache is
+  still used when offline.
+- Resolution matches the real command, so bad specs fail with the same errors
+  (`ROSE-E2000`, `ROSE-E2001`). Batches keep going and still print the
+  `N of M targets failed` summary.
+- Pickers are skipped: a dry run needs an explicit target (`ROSE-E2000`).
+- `run` and `exec` reject the flag (`ROSE-E2002`, exit 2); there is no preview
+  for spawning a child. Put global flags before the subcommand when child
+  arguments are involved.
+- Read-only commands (`ls`, `ls-remote`, `current`, `which`, `cache dir`,
+  `doctor`, alias listing/showing) ignore the flag and run normally.
+- Plan lines go to stdout; errors stay on stderr.
 
 ## Targets
 
@@ -308,7 +367,7 @@ No language environment variables exist.
 | ------- | --------------------------------------------------- |
 | `0`     | success                                             |
 | `1`     | command failure, including a partial batch          |
-| `2`     | CLI usage error, or unsupported `--lang`            |
+| `2`     | CLI usage error, unsupported `--dry-run`, or unsupported `--lang` |
 | child   | `run`/`exec` forward the child process exit code    |
 
 Failures render rustc-style:
@@ -323,6 +382,7 @@ error[ROSE-E2000]: `banana` is not a valid version spec
 ```
 
 Common IDs: `ROSE-E1004` language, `ROSE-E2000` bad spec, `ROSE-E2001` no
-match, `ROSE-E3001` index unavailable, `ROSE-E3002` checksum mismatch,
-`ROSE-E3003` download failed, `ROSE-E3004` network, `ROSE-E4001` not
-installed, `ROSE-E4002` files in use, `ROSE-E4999` store/fs.
+match, `ROSE-E2002` unsupported command/flag, `ROSE-E3001` index unavailable,
+`ROSE-E3002` checksum mismatch, `ROSE-E3003` download failed, `ROSE-E3004`
+network, `ROSE-E4001` not installed, `ROSE-E4002` files in use, `ROSE-E4999`
+store/fs.

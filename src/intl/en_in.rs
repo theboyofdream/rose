@@ -15,6 +15,9 @@ pub fn text(key: Key) -> &'static str {
         Key::CliLang => {
             "Interface language (e.g. `en-IN`); saved for future runs by `rose --lang <LOCALE>`"
         }
+        Key::CliDryRun => {
+            "Print the plan (versions, URLs, paths, config changes) without changing anything"
+        }
         Key::CmdInstall => {
             "Install a runtime version (e.g. `rose install node@20`, `bun@1.2`, `deno`)"
         }
@@ -234,5 +237,41 @@ pub fn text(key: Key) -> &'static str {
         Key::UtilTodoDetail => "this command ships in an upcoming milestone of the M0-M6 plan",
         Key::UtilTodoHelp1 => "see docs/ARCHITECTURE.md section 10 for the milestone map",
         Key::UtilTodoHelp2 => "check `rose --help` for what exists today",
+
+        // commands/plan
+        Key::PlanHeader => "PLAN (dry run - nothing changed)",
+        Key::PlanNone => "(none)",
+        Key::PlanInstall => "  install {target}",
+        Key::PlanUninstall => "  uninstall {target}",
+        Key::PlanVersion => "    version  {version}",
+        Key::PlanArchive => "    archive  {asset}",
+        Key::PlanUrl => "    url      {url}",
+        Key::PlanCacheHit => "    cache    hit",
+        Key::PlanCacheMiss => "    cache    miss (download required)",
+        Key::PlanDest => "    dest     {path}",
+        Key::PlanSkipInstalled => "    skip     already installed",
+        Key::PlanRemove => "    remove   {path}",
+        Key::PlanWarnDefault => {
+            "    warn     this is the current default - `rose current` will flag it as missing"
+        }
+        Key::PlanUse => "  {action} {target}",
+        Key::PlanSetDefault => "    set      defaults.{rt}  {old} -> {new}",
+        Key::PlanWrite => "    write    {path}",
+        Key::PlanAlias => "  alias {name} {spec}",
+        Key::PlanSetAlias => "    set      aliases.{name}  {old} -> {new}",
+        Key::PlanUnalias => "  unalias {name}",
+        Key::PlanRemoveAlias => "    remove   aliases.{name} = {old}",
+        Key::PlanCacheClean => "  cache clean",
+        Key::PlanRemoveDir => "    remove   {path}  ({count} item(s), {size})",
+        Key::PlanRemoveEmpty => "    remove   {path}  (empty)",
+        Key::PlanRemoveFile => "    remove   {path}  (1 item, {size})",
+        Key::PlanNothing => "    nothing to remove",
+        Key::PlanUnsupported => "`--dry-run` is not supported for `{cmd}`",
+        Key::PlanUnsupportedHelp1 => {
+            "dry run covers state-changing commands: install, uninstall, use, default, alias, unalias, cache clean"
+        }
+        Key::PlanUnsupportedHelp2 => "remove `--dry-run` and run the command for real",
+        Key::PlanNeedsTarget => "`rose {action} --dry-run` needs an explicit target",
+        Key::PlanNeedsTargetHelp => "pass one: `rose --dry-run {action} 20`",
     }
 }

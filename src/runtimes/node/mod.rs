@@ -34,6 +34,13 @@ impl Backend for NodeBackend {
         })
     }
 
+    fn fetch_index_read_only(&self) -> Result<Vec<IndexEntry>> {
+        index_cache::load_read_only(Runtime::Node, || {
+            let url = format!("{}/index.json", paths::node_mirror());
+            fetch_json::<Vec<IndexEntry>>(&url, Code::IndexUnavailable)
+        })
+    }
+
     fn asset(&self, version: &str) -> String {
         let (os, arch, ext) = Self::platform_tokens();
         format!("node-v{version}-{os}-{arch}.{ext}")

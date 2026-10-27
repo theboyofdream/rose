@@ -29,6 +29,15 @@ impl Backend for BunBackend {
         })
     }
 
+    fn fetch_index_read_only(&self) -> Result<Vec<IndexEntry>> {
+        crate::runtimes::index_cache::load_read_only(Runtime::Bun, || {
+            crate::runtimes::index_cache::github_index(
+                constants::BUN_REPO,
+                constants::BUN_TAG_PREFIX,
+            )
+        })
+    }
+
     fn asset(&self, _version: &str) -> String {
         let (os, arch) = platforms::bun_tokens();
         format!("bun-{os}-{arch}.zip")

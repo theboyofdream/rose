@@ -17,6 +17,10 @@ pub(crate) struct Cli {
     #[arg(long, global = true, value_name = "LOCALE", help = t(Key::CliLang))]
     pub(crate) lang: Option<String>,
 
+    /// Print the plan without changing anything.
+    #[arg(short = 'n', long, global = true, help = t(Key::CliDryRun))]
+    pub(crate) dry_run: bool,
+
     #[command(subcommand)]
     pub(crate) command: Option<Command>,
 }
@@ -181,6 +185,22 @@ mod tests {
         let cli = Cli::try_parse_from(["rose", "--lang=en-US", "ls"]).unwrap();
         assert_eq!(cli.lang.as_deref(), Some("en-US"));
         assert!(matches!(cli.command, Some(Command::Ls)));
+    }
+
+    #[test]
+    fn dry_run_is_global_and_off_by_default() {
+        let cli = Cli::try_parse_from(["rose", "ls"]).unwrap();
+        assert!(!cli.dry_run);
+
+        for argv in [
+            ["rose", "--dry-run", "install", "node@20"],
+            ["rose", "install", "node@20", "--dry-run"],
+            ["rose", "install", "node@20", "-n"],
+        ] {
+            let cli = Cli::try_parse_from(argv).unwrap();
+            assert!(cli.dry_run, "not parsed in {argv:?}");
+            assert!(matches!(cli.command, Some(Command::Install { .. })));
+        }
     }
 
     #[test]

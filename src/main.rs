@@ -78,6 +78,7 @@ fn main() {
 
     let bin = invoked_as();
     let mut cli = Cli::parse();
+    let dry_run = cli.dry_run;
 
     // `--lang` is a setter, not a one-shot override: save the canonical tag so
     // the next run starts in that language. Paired with a subcommand it also
@@ -114,23 +115,31 @@ fn main() {
                 }
             }
         }
-        Some(Command::Install { specs }) => report_batch(commands::install::run(specs)),
-        Some(Command::Use { spec }) => report(commands::use_::run(spec, "use")),
-        Some(Command::Default { spec, .. }) => report(commands::use_::run(spec, "default")),
+        Some(Command::Install { specs }) => report_batch(commands::install::run(specs, dry_run)),
+        Some(Command::Use { spec }) => report(commands::use_::run(spec, "use", dry_run)),
+        Some(Command::Default { spec, .. }) => {
+            report(commands::use_::run(spec, "default", dry_run))
+        }
         Some(Command::Pin { .. }) => commands::pin::run(bin),
         Some(Command::Unpin { .. }) => commands::pin::run_unpin(bin),
         Some(Command::Ls) => report(commands::ls::run()),
         Some(Command::LsRemote { spec }) => report(commands::ls_remote::run(spec)),
         Some(Command::Current) => report(commands::current::run()),
         Some(Command::Which { tool }) => report(commands::which::run(&tool)),
+        Some(Command::Run { .. }) if dry_run => commands::plan::unsupported("run"),
         Some(Command::Run { spec, args }) => report(commands::run::run(&spec, &args)),
+        Some(Command::Exec { .. }) if dry_run => commands::plan::unsupported("exec"),
         Some(Command::Exec { spec, cmd }) => report(commands::exec::run(&spec, &cmd)),
-        Some(Command::Uninstall { specs }) => report_batch(commands::uninstall::run(specs)),
-        Some(Command::Alias { name, spec }) => report(commands::alias::run(name, spec)),
-        Some(Command::Unalias { name }) => report(commands::alias::run_unalias(&name)),
+        Some(Command::Uninstall { specs }) => {
+            report_batch(commands::uninstall::run(specs, dry_run))
+        }
+        Some(Command::Alias { name, spec }) => {
+            report(commands::alias::run(name, spec, dry_run))
+        }
+        Some(Command::Unalias { name }) => report(commands::alias::run_unalias(&name, dry_run)),
         Some(Command::Cache { op }) => report(match op {
             CacheOp::Dir => commands::cache::run_dir(),
-            CacheOp::Clean => commands::cache::run_clean(),
+            CacheOp::Clean => commands::cache::run_clean(dry_run),
         }),
         Some(Command::Setup { .. }) => commands::setup::run(bin),
         Some(Command::Doctor) => commands::doctor::run(bin),

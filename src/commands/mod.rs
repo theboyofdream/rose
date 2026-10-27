@@ -14,6 +14,7 @@ pub(crate) mod ls;
 pub(crate) mod ls_remote;
 pub(crate) mod picker;
 pub(crate) mod pin;
+pub(crate) mod plan;
 pub(crate) mod run;
 pub(crate) mod setup;
 pub(crate) mod ui;

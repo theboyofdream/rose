@@ -260,6 +260,8 @@ rose ui                    # full-screen TUI dashboard (opt-in) - section 6.4
 
 Interactive pickers: `rose use` / `rose install` / `rose uninstall` / `rose pin`
 with **no spec** open a version picker instead of erroring (section 6.4).
+`-n`/`--dry-run` prints the plan for implemented state-changing commands and
+touches nothing (USAGE.md "Dry run"); read-only commands ignore it.
 Resolution: `install` uses the remote index; `use`/`uninstall`/`run`/`exec`
 prefer installed versions, including LTS/latest lines (nvm behavior).
 `nvm <anything>`

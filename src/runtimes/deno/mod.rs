@@ -29,6 +29,15 @@ impl Backend for DenoBackend {
         })
     }
 
+    fn fetch_index_read_only(&self) -> Result<Vec<IndexEntry>> {
+        crate::runtimes::index_cache::load_read_only(Runtime::Deno, || {
+            crate::runtimes::index_cache::github_index(
+                constants::DENO_REPO,
+                constants::DENO_TAG_PREFIX,
+            )
+        })
+    }
+
     fn asset(&self, _version: &str) -> String {
         format!("deno-{}.zip", platforms::deno_triple())
     }

@@ -33,6 +33,8 @@ pub enum Code {
     InvalidSpec,
     /// ROSE-E2001 - spec parsed but resolves to no known version.
     VersionNotFound,
+    /// ROSE-E2002 - a command/flag combination the CLI cannot honor.
+    Unsupported,
     /// ROSE-E3001 - the remote dist index is unavailable (and no usable cache).
     IndexUnavailable,
     /// ROSE-E3002 - downloaded archive failed its SHA256 checksum.
@@ -60,6 +62,7 @@ impl Code {
             Code::InvalidLocale => "ROSE-E1004",
             Code::InvalidSpec => "ROSE-E2000",
             Code::VersionNotFound => "ROSE-E2001",
+            Code::Unsupported => "ROSE-E2002",
             Code::IndexUnavailable => "ROSE-E3001",
             Code::ChecksumMismatch => "ROSE-E3002",
             Code::DownloadFailed => "ROSE-E3003",

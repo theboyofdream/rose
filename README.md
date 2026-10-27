@@ -11,6 +11,8 @@ executable. Volta-style runtime architecture with nvm-style commands.
   `run`, `exec`, `alias`.
 - Batch targets: `rose install node@20 bun@1.2`; a failure does not stop the
   rest.
+- `--dry-run` previews installs, removals, config writes, and cache cleanup
+  without downloading or changing anything.
 - Global defaults per runtime, using the same resolution rules for every tool.
 - Interface language saved in rose's own config - no environment variables.
 - Cross-platform: Windows, macOS, and Linux.
@@ -22,6 +24,7 @@ rose install node@20        # or: rose install lts
 rose install bun@1.2
 rose install deno
 rose install node@20 bun@1.2   # several targets at once
+rose --dry-run install node@24  # preview: no download, no writes
 rose use 20                 # set the global node default
 rose ls                     # installed versions
 rose ls-remote 20           # available versions

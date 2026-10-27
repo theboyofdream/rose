@@ -17,6 +17,16 @@ use crate::runtimes::{self, spec, spec::Spec, spec::TargetSpec};
 use crate::tf;
 
 pub fn resolve_prefer_installed(target: &TargetSpec) -> Result<String> {
+    resolve_prefer_installed_with(target, false)
+}
+
+/// Read-only variant for `--dry-run`: same policy, but an index lookup never
+/// writes the on-disk cache.
+pub fn resolve_prefer_installed_read_only(target: &TargetSpec) -> Result<String> {
+    resolve_prefer_installed_with(target, true)
+}
+
+fn resolve_prefer_installed_with(target: &TargetSpec, read_only: bool) -> Result<String> {
     if let Spec::Patch(p) = &target.spec {
         return Ok(p.clone());
     }
@@ -32,7 +42,7 @@ pub fn resolve_prefer_installed(target: &TargetSpec) -> Result<String> {
         .help(tf!(Key::SelNoneInstalledHelp, rt = target.runtime.as_str())));
     }
     if matches!(target.spec, Spec::Latest | Spec::Lts(_) | Spec::LtsLatest) {
-        return resolve_installed_or_index(target);
+        return resolve_installed_or_index(target, read_only);
     }
     let installed = runtimes::installed(target.runtime)?;
     let best = installed
@@ -45,16 +55,24 @@ pub fn resolve_prefer_installed(target: &TargetSpec) -> Result<String> {
     if let Some(v) = best {
         return Ok(v.clone());
     }
-    runtimes::resolve_spec(target)
+    if read_only {
+        runtimes::resolve_spec_read_only(target)
+    } else {
+        runtimes::resolve_spec(target)
+    }
 }
 
 /// nvm-compatible LTS/latest policy: prefer an installed release, and only ask
 /// the index when nothing installed matches so the error can name the exact
 /// version to install. LTS membership comes from the index (version dirs do
 /// not record it). Non-LTS runtimes keep the existing "no LTS lines" error.
-fn resolve_installed_or_index(target: &TargetSpec) -> Result<String> {
+fn resolve_installed_or_index(target: &TargetSpec, read_only: bool) -> Result<String> {
     if matches!(target.spec, Spec::Lts(_) | Spec::LtsLatest) && !target.runtime.supports_lts() {
-        return runtimes::resolve_spec(target);
+        return if read_only {
+            runtimes::resolve_spec_read_only(target)
+        } else {
+            runtimes::resolve_spec(target)
+        };
     }
     let installed = runtimes::installed(target.runtime)?;
     let hit = if matches!(target.spec, Spec::Latest) {
@@ -62,12 +80,22 @@ fn resolve_installed_or_index(target: &TargetSpec) -> Result<String> {
     } else if installed.is_empty() {
         None
     } else {
-        let index = runtimes::fetch_index(target.runtime)?;
+        let index = if read_only {
+            runtimes::fetch_index_read_only(target.runtime)?
+        } else {
+            runtimes::fetch_index(target.runtime)?
+        };
         spec::resolve_installed(&target.spec, &installed, &index)
     };
     match hit {
         Some(v) => Ok(v),
-        None => runtimes::resolve_spec(target),
+        None => {
+            if read_only {
+                runtimes::resolve_spec_read_only(target)
+            } else {
+                runtimes::resolve_spec(target)
+            }
+        }
     }
 }
 
