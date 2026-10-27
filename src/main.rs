@@ -1,13 +1,53 @@
-//! rose CLI — nvm-flavored command surface over the rose core.
+//! rose entry point: argv[0] detection + dispatch only.
 //!
-//! The binary answers to both `rose` and `nvm` (docs/ARCHITECTURE.md §5.1):
+//! The binary answers to both `rose` and `nvm` (docs/ARCHITECTURE.md 5.1):
 //! the alias is just another name for this same binary, so argv[0] only
-//! decides how we print our own name in messages. Command parsing is identical.
+//! decides how we print our own name in messages. CLI schema is in `cli.rs`;
+//! handlers live in `commands/`.
 
-use clap::{Parser, Subcommand};
+use clap::Parser;
 
-mod errors;
-use errors::{Code, Error};
+mod cli;
+mod commands;
+mod common;
+mod constants;
+mod intl;
+mod platforms;
+mod runtimes;
+
+use cli::{CacheOp, Cli, Command};
+use commands::util::{report, report_batch};
+
+/// Reads `--lang <tag>` / `--lang=<tag>` before clap builds help text, so the
+/// help itself is rendered in the requested language.
+fn lang_flag() -> Option<String> {
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        if a == "--" {
+            break;
+        }
+        if a == "--lang" {
+            return args.next();
+        }
+        if let Some(v) = a.strip_prefix("--lang=") {
+            return Some(v.to_string());
+        }
+    }
+    None
+}
+
+/// Locale from the environment or config, in priority order.
+fn env_or_config_lang() -> Option<String> {
+    for var in ["ROSE_LANG", "LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(v) = std::env::var(var) {
+            let v = v.trim();
+            if !v.is_empty() && v != "C" && v != "POSIX" {
+                return Some(v.to_string());
+            }
+        }
+    }
+    common::config::Config::load().language
+}
 
 /// Which name the user invoked us by (`rose` or `nvm`).
 fn invoked_as() -> &'static str {
@@ -26,168 +66,45 @@ fn invoked_as() -> &'static str {
         .unwrap_or("rose")
 }
 
-#[derive(Parser)]
-#[command(name = "rose", version, about = "JS runtime version manager (node/bun/deno) — volta-style auto-switching, nvm-style CLI")]
-struct Cli {
-    #[command(subcommand)]
-    command: Command,
-}
-
-#[derive(Subcommand)]
-enum Command {
-    /// Install a runtime version (e.g. `rose install 20`, `rose install bun@1.2`)
-    Install {
-        /// Version spec; bare = node, `<runtime>@<spec>` = that runtime
-        spec: Option<String>,
-    },
-    /// Switch the GLOBAL default version (nvm semantics)
-    Use {
-        /// Version spec, e.g. `20` or `bun@1.2`; interactive picker if omitted
-        spec: Option<String>,
-    },
-    /// Synonym of `use` (explicit intent, scriptable)
-    Default {
-        spec: Option<String>,
-        /// Skip confirmation prompts (non-interactive)
-        #[arg(long)]
-        yes: bool,
-    },
-    /// Write the version into the project's own config, with explicit consent
-    Pin {
-        /// Specs to pin, e.g. `node@20.11.1 pnpm@9`
-        specs: Vec<String>,
-        /// Force a destination file (e.g. `.nvmrc`)
-        #[arg(long)]
-        to: Option<String>,
-        /// Skip the consent prompt (non-interactive; diff is still printed)
-        #[arg(long)]
-        yes: bool,
-    },
-    /// Remove what `rose pin` wrote
-    Unpin {
-        /// What to unpin: node | bun | deno | pnpm
-        target: String,
-    },
-    /// Installed versions, grouped by runtime
-    Ls,
-    /// Versions available on the remote index
-    LsRemote {
-        /// Optional runtime-qualified spec filter
-        spec: Option<String>,
-    },
-    /// What a shim would resolve to right now (all runtimes)
-    Current,
-    /// Absolute path that would be executed for a tool
-    Which { tool: String },
-    /// Run node of a given version ad hoc
-    Run {
-        spec: String,
-        /// Arguments passed to node
-        args: Vec<String>,
-    },
-    /// Run any command with that version's bin on PATH
-    Exec {
-        spec: String,
-        /// Command and arguments (after `--`)
-        #[arg(last = true)]
-        cmd: Vec<String>,
-    },
-    /// Uninstall a version
-    Uninstall { spec: String },
-    /// Named aliases (nvm-style, e.g. `default -> 20`)
-    Alias {
-        /// Existing alias to inspect
-        name: Option<String>,
-        /// Version spec to point the alias at
-        spec: Option<String>,
-    },
-    /// Delete a named alias
-    Unalias { name: String },
-    /// Download cache operations
-    Cache {
-        #[command(subcommand)]
-        op: CacheOp,
-    },
-    /// Install/refresh shims + PATH (idempotent, prints diff)
-    Setup {
-        /// Proceed despite collisions (collision still reprinted via doctor)
-        #[arg(long)]
-        force: bool,
-    },
-    /// Environment diagnostics (PATH order, shim integrity, corepack conflicts)
-    Doctor,
-    /// Full-screen TUI dashboard (opt-in)
-    Ui,
-}
-
-#[derive(Subcommand)]
-enum CacheOp {
-    /// Print the cache directory
-    Dir,
-    /// Remove downloaded archives / stale index
-    Clean,
-}
-
 fn main() {
+    let explicit = lang_flag();
+    let choice = explicit.clone().or_else(env_or_config_lang);
+    if let Err(title) = intl::init(choice.as_deref(), explicit.is_some()) {
+        let err = common::errors::Error::new(common::errors::Code::InvalidLocale, title);
+        eprintln!("{err}");
+        std::process::exit(2);
+    }
+
     let bin = invoked_as();
     let cli = Cli::parse();
+    // clap already saw the flag during the pre-scan; keep the field live.
+    if let Some(l) = cli.lang.as_deref() {
+        let _ = intl::init(Some(l), true);
+    }
 
     let code = match cli.command {
-        Command::Install { .. } => todo_cmd(bin, "install"),
-        Command::Use { .. } => todo_cmd(bin, "use"),
-        Command::Default { .. } => todo_cmd(bin, "default"),
-        Command::Pin { .. } => todo_cmd(bin, "pin"),
-        Command::Unpin { .. } => todo_cmd(bin, "unpin"),
-        Command::Ls => todo_cmd(bin, "ls"),
-        Command::LsRemote { .. } => todo_cmd(bin, "ls-remote"),
-        Command::Current => todo_cmd(bin, "current"),
-        Command::Which { .. } => todo_cmd(bin, "which"),
-        Command::Run { .. } => todo_cmd(bin, "run"),
-        Command::Exec { .. } => todo_cmd(bin, "exec"),
-        Command::Uninstall { .. } => todo_cmd(bin, "uninstall"),
-        Command::Alias { .. } => todo_cmd(bin, "alias"),
-        Command::Unalias { .. } => todo_cmd(bin, "unalias"),
-        Command::Cache { op: CacheOp::Dir } => todo_cmd(bin, "cache dir"),
-        Command::Cache { op: CacheOp::Clean } => todo_cmd(bin, "cache clean"),
-        Command::Setup { .. } => todo_cmd(bin, "setup"),
-        Command::Doctor => todo_cmd(bin, "doctor"),
-        Command::Ui => todo_cmd(bin, "ui"),
+        Command::Install { specs } => report_batch(commands::install::run(specs)),
+        Command::Use { spec } => report(commands::use_::run(spec, "use")),
+        Command::Default { spec, .. } => report(commands::use_::run(spec, "default")),
+        Command::Pin { .. } => commands::pin::run(bin),
+        Command::Unpin { .. } => commands::pin::run_unpin(bin),
+        Command::Ls => report(commands::ls::run()),
+        Command::LsRemote { spec } => report(commands::ls_remote::run(spec)),
+        Command::Current => report(commands::current::run()),
+        Command::Which { tool } => report(commands::which::run(&tool)),
+        Command::Run { spec, args } => report(commands::run::run(&spec, &args)),
+        Command::Exec { spec, cmd } => report(commands::exec::run(&spec, &cmd)),
+        Command::Uninstall { specs } => report_batch(commands::uninstall::run(specs)),
+        Command::Alias { name, spec } => report(commands::alias::run(name, spec)),
+        Command::Unalias { name } => report(commands::alias::run_unalias(&name)),
+        Command::Cache { op } => report(match op {
+            CacheOp::Dir => commands::cache::run_dir(),
+            CacheOp::Clean => commands::cache::run_clean(),
+        }),
+        Command::Setup { .. } => commands::setup::run(bin),
+        Command::Doctor => commands::doctor::run(bin),
+        Command::Ui => commands::ui::run(bin),
     };
 
     std::process::exit(code);
-}
-
-/// Placeholder until each command is implemented in its milestone
-/// (docs/ARCHITECTURE.md §10). Prints the failure in the §6.3 format so the
-/// UX of "everything fails loudly with a fix" exists from day one.
-fn todo_cmd(bin: &str, name: &str) -> i32 {
-    let err = Error::new(
-        Code::Store,
-        format!("`{bin} {name}` is not implemented yet"),
-    )
-    .detail("this command ships in an upcoming milestone of the M0–M6 plan")
-    .help("see docs/ARCHITECTURE.md §10 for the milestone map")
-    .help("check `rose --help` for what exists today");
-    eprintln!("{err}");
-    1
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn help_parses_all_subcommands() {
-        use clap::CommandFactory;
-        let mut cmd = Cli::command();
-        cmd.build();
-        let names: Vec<&str> = cmd.get_subcommands().map(|c| c.get_name()).collect();
-        for expected in [
-            "install", "use", "default", "pin", "unpin", "ls", "ls-remote", "current",
-            "which", "run", "exec", "uninstall", "alias", "unalias", "cache", "setup",
-            "doctor", "ui",
-        ] {
-            assert!(names.contains(&expected), "missing subcommand: {expected}");
-        }
-    }
 }

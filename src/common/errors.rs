@@ -1,8 +1,8 @@
 //! rose error taxonomy.
 //!
 //! Every user-facing failure renders rustc-style: a stable error ID, what
-//! happened, and numbered remediation steps. Silence is for successes only —
-//! environment problems fail loudly (docs/ARCHITECTURE.md §6.3).
+//! happened, and numbered remediation steps. Silence is for successes only -
+//! environment problems fail loudly (docs/ARCHITECTURE.md section 6.3).
 //!
 //! ID namespaces:
 //! - `ROSE-E1xxx` setup / PATH
@@ -11,23 +11,43 @@
 //! - `ROSE-E4xxx` store / fs
 
 // The taxonomy is built ahead of its consumers: setup/doctor (M1) will use
-// Category/code()/id(), and distro/resolver (M0/M1) will use Result. Until
+// Category/code()/id(), and runtimes/selection (M0/M1) will use Result. Until
 // then, keep the API visible without dead-code noise.
 #![allow(dead_code)]
 
 use std::fmt;
 
+use crate::intl::{t, Key};
+
 /// Stable error codes. Variants map to documented failures; generic
 /// placeholders exist until their crates define specific variants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Code {
-    /// ROSE-E1002 — another runtime install shadows rose's shims on PATH.
+    /// ROSE-E1002 - another runtime install shadows rose's shims on PATH.
     PathCollision,
-    /// ROSE-E1003 — a foreign `nvm` (e.g. nvm-windows) owns the alias name.
+    /// ROSE-E1003 - a foreign `nvm` (e.g. nvm-windows) owns the alias name.
     ForeignNvm,
-    /// ROSE-E3999 — download/network failure (placeholder).
+    /// ROSE-E1004 - `--lang` names an unsupported interface language.
+    InvalidLocale,
+    /// ROSE-E2000 - a version spec could not be parsed.
+    InvalidSpec,
+    /// ROSE-E2001 - spec parsed but resolves to no known version.
+    VersionNotFound,
+    /// ROSE-E3001 - the remote dist index is unavailable (and no usable cache).
+    IndexUnavailable,
+    /// ROSE-E3002 - downloaded archive failed its SHA256 checksum.
+    ChecksumMismatch,
+    /// ROSE-E3003 - download failed.
+    DownloadFailed,
+    /// ROSE-E3004 - network/transport failure not tied to a specific resource.
     Network,
-    /// ROSE-E4999 — store/fs failure (placeholder).
+    /// ROSE-E3999 - download/network failure (placeholder).
+    NetGeneric,
+    /// ROSE-E4001 - requested version/tool is not installed locally.
+    NotInstalled,
+    /// ROSE-E4002 - store operation blocked, e.g. files in use on Windows.
+    StoreBusy,
+    /// ROSE-E4999 - store/fs failure (placeholder).
     Store,
 }
 
@@ -37,7 +57,16 @@ impl Code {
         match self {
             Code::PathCollision => "ROSE-E1002",
             Code::ForeignNvm => "ROSE-E1003",
-            Code::Network => "ROSE-E3999",
+            Code::InvalidLocale => "ROSE-E1004",
+            Code::InvalidSpec => "ROSE-E2000",
+            Code::VersionNotFound => "ROSE-E2001",
+            Code::IndexUnavailable => "ROSE-E3001",
+            Code::ChecksumMismatch => "ROSE-E3002",
+            Code::DownloadFailed => "ROSE-E3003",
+            Code::Network => "ROSE-E3004",
+            Code::NetGeneric => "ROSE-E3999",
+            Code::NotInstalled => "ROSE-E4001",
+            Code::StoreBusy => "ROSE-E4002",
             Code::Store => "ROSE-E4999",
         }
     }
@@ -53,7 +82,7 @@ impl Code {
     }
 }
 
-/// Error category namespaces (docs/ARCHITECTURE.md §6.3).
+/// Error category namespaces (docs/ARCHITECTURE.md section 6.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
     SetupPath,
@@ -68,9 +97,9 @@ pub enum Category {
 ///
 /// ```text
 /// error[ROSE-E1002]: another Node.js install shadows rose's shims
-///   │
-///   │  `C:\Program Files\nodejs\node.exe` appears BEFORE `%RNVM_HOME%\bin` ...
-///   │
+///   |
+///   |  `C:\Program Files\nodejs\node.exe` appears BEFORE `%ROSE_HOME%\bin` ...
+///   |
 ///   help:
 ///     1. uninstall the other Node.js
 ///     2. then run `rose setup` again
@@ -88,7 +117,7 @@ impl Error {
         Error { code, title: title.into(), details: Vec::new(), help: Vec::new() }
     }
 
-    /// Adds a detail line shown inside the `│` block.
+    /// Adds a detail line shown inside the `|` block.
     pub fn detail(mut self, line: impl Into<String>) -> Self {
         self.details.push(line.into());
         self
@@ -111,15 +140,15 @@ impl Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "error[{}]: {}", self.code.id(), self.title)?;
+        writeln!(f, "{}[{}]: {}", t(Key::ErrLabel), self.code.id(), self.title)?;
         if !self.details.is_empty() || !self.help.is_empty() {
-            writeln!(f, "  │")?;
+            writeln!(f, "  |")?;
             for d in &self.details {
-                writeln!(f, "  │  {d}")?;
+                writeln!(f, "  |  {d}")?;
             }
             if !self.help.is_empty() {
-                writeln!(f, "  │")?;
-                writeln!(f, "  help:")?;
+                writeln!(f, "  |")?;
+                writeln!(f, "  {}", t(Key::HelpLabel))?;
                 for (i, h) in self.help.iter().enumerate() {
                     writeln!(f, "  {}. {h}", i + 1)?;
                 }
@@ -141,13 +170,13 @@ mod tests {
     #[test]
     fn path_collision_renders_rustc_style() {
         let err = Error::new(Code::PathCollision, "another Node.js install shadows rose's shims")
-            .detail("`C:\\Program Files\\nodejs\\node.exe` appears BEFORE `%RNVM_HOME%\\bin` on PATH")
+            .detail("`C:\\Program Files\\nodejs\\node.exe` appears BEFORE `%ROSE_HOME%\\bin` on PATH")
             .help("uninstall the other Node.js")
             .help("then run `rose setup` again");
 
         let out = err.to_string();
         assert!(out.starts_with("error[ROSE-E1002]: another Node.js install shadows rose's shims\n"));
-        assert!(out.contains("  │  `C:\\Program Files\\nodejs\\node.exe`"));
+        assert!(out.contains("  |  `C:\\Program Files\\nodejs\\node.exe`"));
         assert!(out.contains("  help:\n  1. uninstall the other Node.js\n  2. then run `rose setup` again\n"));
     }
 

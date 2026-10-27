@@ -1,10 +1,10 @@
 [package]
 name = "rose"
-description = "rose — JS runtime version manager (node/bun/deno) in a single executable: volta-style auto-switching, nvm-style CLI"
+description = "rose - JS runtime version manager (node/bun/deno) in a single executable: volta-style auto-switching, nvm-style CLI"
 version = "0.0.1"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/abhishek/rose"
+repository = "https://github.com/theboyofdream/rose"
 
 # Single executable: everything below links into one rose.exe.
 # Shims (node.exe, npm.exe, bun.exe, nvm.exe, ...) are hardlinks/copies of it;
@@ -16,6 +16,15 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+dirs = "6"
+sha2 = "0.10"
+ureq = { version = "2", features = ["json"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+flate2 = "1"
+tar = "0.4"
 
 [profile.release]
 lto = "thin"

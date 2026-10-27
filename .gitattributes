@@ -1,0 +1,6 @@
+# Normalize line endings: LF in repo, native on checkout.
+* text=auto
+*.rs text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.log text eol=lf

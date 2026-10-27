@@ -28,7 +28,7 @@ Discussed and documented in docs/ARCHITECTURE.md:
 2026-10-27 17:57
 M0 started: workspace scaffolding
 
-- Initialized git repo (no commit yet — commits wait for user verification per
+- Initialized git repo (no commit yet - commits wait for user verification per
   AGENTS.md).
 - Plan for this feature: cargo workspace + crate skeletons, rnvm-errors error
   taxonomy, rnvm-cli skeleton (clap) with nvm alias behavior.
@@ -38,23 +38,23 @@ Feature 1 implemented: workspace + error taxonomy + CLI skeleton
 
 Created:
 - Cargo.toml workspace (resolver 2, thin LTO release profile) + .gitignore.
-- crates/rnvm-errors: error taxonomy per ARCHITECTURE §6.3 — `Code` enum with
+- crates/rnvm-errors: error taxonomy per ARCHITECTURE section 6.3 - `Code` enum with
   stable IDs (RNVM-E1002 path collision, E1003 foreign nvm, E3999 network,
   E4999 store placeholders), Category namespaces (E1/E2/E3/E4), rustc-style
-  `Display` rendering (error[..]: title, │ detail block, numbered help steps),
+  `Display` rendering (error[..]: title, | detail block, numbered help steps),
   `Result` alias. 3 unit tests green.
 - crates/rnvm-cli: clap skeleton with every planned subcommand (install, use,
   default, pin, unpin, ls, ls-remote, current, which, run, exec, uninstall,
-  alias, unalias, cache, setup, doctor, ui); all stubs fail loudly in the §6.3
-  format; `invoked_as()` detects argv[0] so the binary prints `nvm …` when run
+  alias, unalias, cache, setup, doctor, ui); all stubs fail loudly in the section 6.3
+  format; `invoked_as()` detects argv[0] so the binary prints `nvm ...` when run
   as nvm.exe. Smoke-tested both names.
 
 Learnings (environment):
-- Machine lacks MSVC linker (no VS Build Tools) → rustc msvc target unusable.
+- Machine lacks MSVC linker (no VS Build Tools) -> rustc msvc target unusable.
 - Installed rustup toolchain stable-x86_64-pc-windows-gnu + scoop mingw
-  (16.2.0) — user-level, no admin. Build command used locally:
+  (16.2.0) - user-level, no admin. Build command used locally:
   `cargo +stable-x86_64-pc-windows-gnu build` (rustup's bundled self-contained
-  dlltool needs `as` on PATH → scoop mingw bin provides it).
+  dlltool needs `as` on PATH -> scoop mingw bin provides it).
 - Decision deferred to user: pin toolchain in rust-toolchain.toml, or install
   VS Build Tools for msvc. Nothing committed yet.
 
@@ -65,7 +65,7 @@ Renamed project to rose + flattened to single crate
 
 User decisions:
 - Product name: `rose` (was rnvm). Version 0.0.1.
-- Reconfirmed: rose is a SINGLE executable, not a package — shims/aliases are
+- Reconfirmed: rose is a SINGLE executable, not a package - shims/aliases are
   hardlinks/copies of rose.exe, no npm package, no runtime deps, no install
   scripts.
 - Source layout: single Cargo crate (not a multi-crate workspace) with src/
@@ -74,18 +74,18 @@ User decisions:
 Implementation:
 - Flattened: removed crates/* workspace; now root Cargo.toml (name `rose`,
   version 0.0.1) + src/main.rs + src/errors.rs.
-- Renamed across docs and code: rnvm→rose, RNVM_HOME→ROSE_HOME, RNVM_DEBUG→
-  ROSE_DEBUG, RNVM_NONINTERACTIVE→ROSE_NONINTERACTIVE, RNVM-E→ROSE-E error IDs.
-- ARCHITECTURE.md §8 rewritten for the single-crate layout (tui.rs behind a
+- Renamed across docs and code: rnvm->rose, RNVM_HOME->ROSE_HOME, RNVM_DEBUG->
+  ROSE_DEBUG, RNVM_NONINTERACTIVE->ROSE_NONINTERACTIVE, RNVM-E->ROSE-E error IDs.
+- ARCHITECTURE.md section 8 rewritten for the single-crate layout (tui.rs behind a
   `tui` feature, not in shim build target).
 - Silenced intentional dead-code in errors.rs (taxonomy API built ahead of its
   consumers: Category/code()/id()/Result used by M0 distro + M1 doctor).
 
-Verified: build clean (no warnings), 4 tests green, `rose --version` →
+Verified: build clean (no warnings), 4 tests green, `rose --version` ->
 rose 0.0.1, `nvm.exe` alias prints `nvm current` and `rose --help` references,
 errors render as ROSE-E4999.
 
-Still uncommitted: feature 1 (scaffold) + this rename/flatten — one combined
+Still uncommitted: feature 1 (scaffold) + this rename/flatten - one combined
 commit suggested: `feat: scaffold rose 0.0.1 single-executable CLI skeleton`.
 
 2026-10-27 18:50
@@ -96,5 +96,313 @@ User verified and approved commit. Root commit eda1ca4 on main:
 8 files (Cargo.toml, Cargo.lock, .gitignore, AGENTS.md, src/main.rs,
 src/errors.rs, docs/ARCHITECTURE.md, docs/sessions.log).
 
-Next up (M0): distro trait + nodejs.org backend — `ls-remote`, `install`,
+Next up (M0): distro trait + nodejs.org backend - `ls-remote`, `install`,
 `uninstall`, `cache` become real.
+
+2026-10-27 21:20
+Feature 2 implemented: distro module + node backend (M0 core)
+
+New modules:
+- src/paths.rs - section 4 layout: ROSE_HOME (default ~/.rose), versions/node/<v>,
+  cache (dist + index), tmp staging, config.toml, node_exe/version_path_dirs,
+  ROSE_NODE_MIRROR override.
+- src/config.rs - config.toml ([defaults], [aliases]), atomic write, load
+  tolerates missing/corrupt file.
+- src/spec.rs - spec grammar (20 | 20.11 | v20.11.1 | lts | lts/<name> |
+  latest | node), node index IndexEntry (Serialize+Deserialize), resolve
+  against index (Major/Minor/Patch/Lts/LtsLatest/Latest).
+- src/distro.rs - net (ureq + proxy-ready agent), index fetch with 24h TTL
+  cache + stale-cache offline fallback, streaming download with size print,
+  SHA256 verify against SHASUMS256.txt (mismatch deletes cached archive),
+  zip/tar.gz unpack with zip-slip guard + unix perms, staging dir + atomic
+  rename install, uninstall with in-use retry (StoreBusy), installed() scan,
+  tool_path().
+
+Errors added: E2000 InvalidSpec, E2001 VersionNotFound, E3001 IndexUnavailable,
+E3002 ChecksumMismatch, E3003 DownloadFailed, E3004 Network, E4001 NotInstalled,
+E4002 StoreBusy. %RNVM_HOME% leftover in errors doc fixed to %ROSE_HOME%.
+
+Commands now real: ls, ls-remote (+filters), install, uninstall, use/default
+(prefers highest installed, writes [defaults]), current, which (node/npm/npx),
+run, exec (PATH-prepended, exit code forwarded), alias/unalias, cache dir/clean.
+Still stubs: pin/unpin/setup/doctor/ui (later milestones).
+
+Verified live:
+- ls-remote: 26.x list, lts/iron and `22` filters correct
+- install 20 -> downloaded node-v20.20.2-win-x64.zip (30.3 MB), SHA256 verified,
+  installed to ~/.rose/versions/node/20.20.2
+- ls / use 20 / current / which node / run -v / exec node -e: all correct
+- alias lts 20 + listing; cache dir
+- already-installed no-op; E2001 for unknown 99; E2000 for `which bun` with M2 note
+- nvm.exe alias: ls-remote identical
+- bad ROSE_NODE_MIRROR -> stale-cache warning fallback works
+- 14 unit tests green (spec parse/resolve, checksum accept+reject+missing,
+  zip roundtrip + traversal guard, tar.gz roundtrip, config roundtrip)
+
+Learnings:
+- nodejs.org index.json sorts newest-first but we sort defensively.
+- dist assets: win->zip, linux/darwin->tar.gz; token in index `files` is
+  win-x64-zip style (not used yet).
+- serde_json::Value for index `lts` field (false | codename).
+
+NOT COMMITTED (per user: no commit until they return).
+Suggested: `feat: distro module with node backend (ls-remote, install, use, run, exec)`
+
+2026-10-27 18:45
+Feature 3 implemented: multi-runtime install (bun + deno) with interactive picker
+
+User intent: `rose install node@20` | `rose install bun` | `rose install deno`;
+bare `rose install` opens an interactive runtime-then-version picker.
+
+Created:
+- src/runtime.rs: Runtime enum (Node/Bun/Deno) with Display, parse, per-runtime
+  primary_tool + fixed tool sets (node/npm/npx, bun/bunx, deno).
+- src/spec.rs: TargetSpec grammar `<runtime>@<spec>` (node@20, bun@1.2, deno@2)
+  with bare-spec=>node and bare-runtime=>Latest. bare_runtime flag drives
+  command semantics: install=bare means latest remote; use/uninstall prefer
+  highest installed; run/exec fall back to configured default (shim-like).
+- src/github.rs: shared paginated releases fetcher (oven-sh/bun tag `bun-v<v>`;
+  denoland/deno tag `v<v>`), 24h cache per runtime, GITHUB_TOKEN /
+  ROSE_GITHUB_TOKEN support, stale-cache offline fallback.
+- src/bun.rs: bun-windows-x64.zip assets, node-style SHASUMS256.txt verify;
+  unpack auto-detects single root folder (zip nests bun-windows-x64/);
+  bunx falls back to bun.exe (zip ships no separate bunx).
+- src/deno.rs: deno-x86_64-pc-windows-msvc.zip, per-asset .zip.sha256sum
+  sidecars in labeled format (Hash : hex) parsed case-insensitively.
+- src/picker.rs: dependency-free line-based picker (runtime menu with install
+  state, version filter, resolve preview, y/N confirm); TTY-gated, non-TTY
+  returns ROSE-E2000 usage error. ratatui replaces in M5.
+- distro.rs rewritten as generic Backend trait + shared install flow
+  (download to cache/dist -> verify -> unpack staging -> atomic rename);
+  runtime-aware installed()/uninstall() with StoreBusy retry.
+
+Refactors:
+- main.rs/paths.rs fully runtime-aware (which works for all 6 tools; ls/current
+  group by runtime with `*` default markers).
+- node.rs keeps node backend + shared index cache helpers.
+
+Verified live (all green):
+- ls-remote bun/deno/bun@1.2 filtered lists from GitHub releases
+- install bun -> v1.4.4 (54.7 MB, SHASUMS256 verified); install deno -> v2.9.8
+  (42.9 MB, sidecar verified); cached-archive reinstall path works
+- use deno (bare => highest installed), use bun@1 (major => installed preferred)
+- run node -v => v20.20.2 (default), run bun -v => 1.4.4,
+  run/exec deno@2.9.8 --version correct, exec bun -e works
+- install bun again => no-op; install pnpm@9 => ROSE-E2000 anti-volta reject
+- nvm.exe alias still behaves identically; 22 unit tests green
+
+Learnings:
+- bun zips nest under a root folder (bun-windows-x64/); deno zips are flat.
+- node arch token is arm64 vs bun/deno aarch64 -> per-backend platform mapping.
+- ureq 2.12: Proxy::try_from_system/try_from_url unavailable; read
+  HTTPS_PROXY/HTTP_PROXY/ALL_PROXY manually and use Proxy::new.
+- bun v1.4.x SHASUMS256.txt line format: `<hex>  <asset>` (node style).
+
+NOT COMMITTED (per user: no commit until they return).
+Suggested: `feat: multi-runtime install with bun/deno backends and interactive picker`
+
+2026-10-27 19:30
+src/ reorganized into folder layout (pass 1 of 2)
+
+User's folder intents (docs/src-layout.md):
+- common/ = shared utils/libs (nested); constants/ = constant variables;
+  intl/ = i18n (all strings through a catalog, locale en-IN); platforms/ =
+  OS-specific code (compile-time windows/unix only) + GitHub as a
+  distribution platform; runtimes/ = node/bun/deno-specific code with a
+  subfolder per runtime; root of src/ = one file per CLI command (*_cmd.rs).
+
+New layout (pass 1 - moves/splits only, zero behavior change):
+- main.rs: thin entry (argv[0] invoked_as + dispatch)
+- cli.rs: clap Cli/Command/CacheOp schema only
+- resolve.rs: resolve_prefer_installed + run_exec_version (shared selection)
+- *_cmd.rs per command: install, use (use+default), pin (pin+unpin stub),
+  ls, ls_remote, current, which, run, exec, uninstall, alias (alias+unalias),
+  cache (dir+clean), setup/doctor/ui stubs
+- common/: errors, config, paths, fs (zip/targz unpack + traversal guard),
+  net (agent/proxy/download/fetch), checksum (sha256 + node-style verify),
+  picker, cli_util (report/spawn_forward/todo_cmd)
+- constants/mod.rs: USER_AGENT, INDEX_TTL_SECS, CONNECT_TIMEOUT_SECS,
+  GITHUB_API, BUN/DENO repo+tag prefix, PROXY_VARS
+- platforms/: mod (cfg-selected facade: node_tokens/bun_tokens/deno_triple/
+  exe_suffix/node_script_suffix), windows.rs, unix.rs, github.rs (releases
+  fetcher - user: "github is a platform, not a runtime")
+- runtimes/: mod (Runtime enum + Backend trait + install_via + installed/
+  uninstall), spec.rs, index_cache.rs, node/, bun/, deno/ subfolders
+
+Also per user: tool lists in tests/messages are derived from
+Runtime::ALL x tools(), not hardcoded arrays.
+
+Verified: build clean (0 warnings), 22 tests green, full smoke matrix
+(ls/current/run/which/use/ls-remote/install no-op/pnpm reject/cache/nvm
+alias) all pass. Known pre-existing issue to fix in M4: broken-pipe panic
+when stdout is truncated by a closed pipe (rose ls-remote | head).
+
+Pass 2 (pending): wire all user-facing strings through intl/ (en-IN catalog).
+
+NOT COMMITTED.
+Suggested: `refactor: reorganize src into common/constants/platforms/runtimes and per-command files`
+
+2026-10-27 21:59
+Chore: reorganize source, platforms, and docs
+
+User asked to clean up the repo. Decisions:
+- Restructure folders, not just hygiene: command handlers move under
+  src/commands/; shared command plumbing moves with them.
+- platforms/ uses one file per OS: win32.rs, darwin.rs, linux.rs. Linux
+  distro families are intentionally not split (assets only vary by arch/libc
+  today).
+- All docs are ASCII and stay minimal.
+
+Implementation:
+- src/commands/: one module per command (alias, cache, current, doctor, exec,
+  install, ls, ls_remote, picker, pin, run, setup, ui, uninstall, use_, util,
+  which). `use` uses the keyword-safe `use_` module name.
+- src/commands/util.rs: report/spawn_forward/todo_cmd (was common/cli_util).
+- src/commands/picker.rs: interactive install/use selection (was common/picker).
+- src/runtimes/model.rs: Runtime enum + tool sets (was in runtimes/mod.rs).
+- src/runtimes/selection.rs: installed-preferred and run/exec resolution
+  (was src/resolve.rs).
+- src/runtimes/mod.rs: single `backend(rt)` map; install/resolve/fetch/index
+  paths deduplicated.
+- src/runtimes/index_cache.rs: owns 24h cache + stale fallback + GitHub
+  release mapping via `load_or_fetch`/`github_index`.
+- src/platforms/github.rs: now only fetches stable releases (Release struct),
+  no runtime/cache knowledge.
+- src/constants.rs: flattened from constants/mod.rs.
+- src/platforms/win32.rs, darwin.rs, linux.rs: compile-time OS selection in
+  mod.rs; unsupported OS is a compile_error.
+- docs/src-layout.md added; README.md added; ARCHITECTURE section 8 updated
+  to the real tree; all docs/comments converted to ASCII.
+- .gitattributes keeps LF in the repo.
+
+Verified:
+- `cargo +stable-x86_64-pc-windows-gnu check --all-targets` clean.
+- `cargo +stable-x86_64-pc-windows-gnu test --all-targets`: 22 tests green.
+- Smoke: install node@20.20.2 -> run/use/which/current/exec/uninstall all
+  correct; ls-remote for node/bun/deno fetched and cached; cache clean works.
+- MSVC linker is still unavailable on this machine; GNU toolchain used.
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `refactor: reorganize commands, runtimes, and platform modules`
+2026-10-27 22:19
+Feature: intl catalog for all user-facing strings
+
+User asked to replace hardcoded strings with a multi-language intl system.
+Decisions (asked before coding):
+- Ship en-IN only for now, but make the catalog ready for more locales.
+- Locale order: --lang > ROSE_LANG > LC_ALL/LC_MESSAGES/LANG > config.toml
+  language > en-IN. --lang is strict; env/config fall back silently.
+- Mechanism: dependency-free embedded catalog under src/intl/.
+
+Implementation:
+- src/intl/mod.rs: Lang, Key (all message keys), init/active/t/render, tf! macro.
+  Lang::parse accepts en, en-IN, en_IN.UTF-8, en-US (all map to en-IN).
+- src/intl/en_in.rs: exhaustive catalog match; adding a Key forces every locale
+  to define it.
+- main.rs: pre-scans --lang before clap builds help, resolves env/config, and
+  initializes intl. Unknown --lang fails with ROSE-E1004 (exit 2).
+- cli.rs: about/help for every command and arg now uses t(Key::...), so
+  `rose --lang <tag> --help` is localized. Added global --lang.
+- common/errors.rs: Display uses localized "error"/"help:" labels; added
+  Code::InvalidLocale = ROSE-E1004.
+- common/config.rs: added optional `language` field (skipped when None).
+- All prose in commands/, runtimes/, common/, platforms/ now goes through
+  t()/tf!; no hardcoded user-facing literals remain outside intl/.
+- docs/src-layout.md, docs/ARCHITECTURE.md, README.md updated with the intl
+  tree, rules, and language selection.
+
+Verified:
+- `cargo +stable-x86_64-pc-windows-gnu check --all-targets` clean with
+  RUSTFLAGS=-D warnings.
+- `cargo +stable-x86_64-pc-windows-gnu test --all-targets`: 26 tests green
+  (22 existing + 4 intl/cli tests).
+- Smoke: --help, --lang en-IN, --lang=en-US, --lang fr (ROSE-E1004),
+  ROSE_LANG, LANG, config language, ls/current/alias/setup/which errors.
+- Clap's own structural labels (Usage:, Commands:, Options:) stay English;
+  they are framework strings, not project strings.
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `feat: add intl catalog and locale selection`
+2026-10-27 23:05
+Refactor: make runtime layout and picker data-driven
+
+User asked to verify and improve runtime extensibility (future Go/Rust), not to
+add those runtimes now. Found four hardcoded assumptions and removed them:
+
+- Runtime-specific paths lived in common/paths.rs and matched on Runtime.
+  Moved to runtimes/model.rs as methods: versions_dir, version_dir,
+  index_cache_path, tool_path, primary_tool_path, version_path_dirs.
+  common/paths.rs now owns only the ROSE_HOME layout and is generic over a
+  runtime-name string.
+- LTS support was a `rt != Runtime::Node` check. Now `Runtime::supports_lts()`
+  drives both install and ls-remote filtering.
+- Runtime::default() was implicit; now explicit (Node), used by the picker.
+- The picker hardcoded `1 => Node, 2 => Bun, 3 => Deno` and a fixed prompt.
+  Now it renders Runtime::ALL and parse_choice() maps blank -> default,
+  1..=N -> Runtime::ALL[i-1], otherwise Runtime::parse. Prompt/error strings
+  take {max}, {default}, {names} placeholders.
+
+Kept the compile-time Runtime enum + Backend trait; no dynamic plugin registry.
+
+Docs: src-layout.md rules now say model.rs owns per-runtime layout and
+capabilities while common/paths.rs owns ROSE_HOME; pickers iterate
+Runtime::ALL. ARCHITECTURE.md tree line updated.
+
+Verified:
+- cargo +stable-x86_64-pc-windows-gnu check --all-targets clean with
+  RUSTFLAGS=-D warnings.
+- cargo +stable-x86_64-pc-windows-gnu test --all-targets: 27 passed
+  (added picker parse_choice test).
+- Smoke in a temp ROSE_HOME: install/use/which/run/exec/cache/uninstall for
+  node; node ls-remote lts/iron; bun@lts rejected (ROSE-E1002); bare install
+  in non-TTY fails with guidance.
+
+Known gaps if Go/Rust are added later: .tar.xz unpacking, per-runtime
+platform asset tokens, bare specs defaulting to Node, and shim semantics for
+non-JS runtimes.
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `refactor: make runtime layout and picker data-driven`
+
+2026-10-27 23:40
+Feature: batch install/uninstall
+
+User asked whether several runtimes/versions can be installed or removed at
+once. They could not: install took Option<String> and uninstall took String.
+
+Decisions (user picked continue-on-error):
+- install/uninstall now take `Vec<String>` positional specs.
+- Targets are attempted in order; a failure prints its error block and the
+  loop continues.
+- Exit code is 0 only when every target succeeded, else 1. A final
+  "N of M targets failed" summary is printed to stderr.
+- `rose install` with no spec still opens the picker. `rose uninstall` with no
+  spec is a clap error (required = true).
+- Each success keeps its existing per-target line ("installed ...",
+  "uninstalled ..."), so no extra success summary.
+
+Implementation:
+- cli.rs: Install { specs: Vec<String> }, Uninstall { specs: Vec<String>,
+  required = true }; help text now says "one or more".
+- commands/util.rs: Batch { total, failed } + report_batch() for the summary
+  and exit code.
+- commands/install.rs, commands/uninstall.rs: loop + continue-on-error.
+- main.rs: dispatch through report_batch for both commands.
+- intl: Key::BatchFailed = "{failed} of {total} targets failed".
+
+Docs: README quick start and ARCHITECTURE.md CLI surface show `<spec>...` and
+the batch semantics.
+
+Verified:
+- cargo +stable-x86_64-pc-windows-gnu test --all-targets: 28 passed (new
+  cli test covers bare install, multi install, required uninstall, multi
+  uninstall).
+- cargo check --all-targets clean with RUSTFLAGS=-D warnings.
+- Smoke: install node@20.20.2 node@20.20.1 -> both installed, exit 0; install
+  node@20.20.2 node@99.99.99 -> first already installed, second failed,
+  summary "1 of 2 targets failed", exit 1; uninstall 3 targets with one
+  missing -> removed the two, summary "1 of 3 targets failed", exit 1; bare
+  uninstall -> clap usage error, exit 2.
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `feat: install and uninstall multiple targets`
