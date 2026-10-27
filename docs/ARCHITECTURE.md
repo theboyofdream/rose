@@ -249,7 +249,8 @@ rose current               # what a shim would resolve to right now (all runtime
 rose which <tool>          # absolute path that would be executed
 rose run <spec> [args]     # run node of a given version ad hoc
 rose exec <spec> -- <cmd>  # run any command with that version's bin on PATH
-rose uninstall <spec>...   # several specs = batch; same continue-on-error rules
+rose uninstall [spec]... # bare = picker of installed versions
+                           # several specs = batch; same continue-on-error rules
 rose alias [name] [spec] / rose unalias <name>
 rose cache dir|clean
 rose setup                 # install/refresh shims + PATH (idempotent, prints diff)
@@ -257,8 +258,11 @@ rose doctor                # PATH order, shim integrity, corepack conflicts, mir
 rose ui                    # full-screen TUI dashboard (opt-in) - section 6.4
 ```
 
-Interactive pickers: `rose use` / `rose install` / `rose pin` with **no spec**
-open a searchable version picker instead of erroring (section 6.4). `nvm <anything>`
+Interactive pickers: `rose use` / `rose install` / `rose uninstall` / `rose pin`
+with **no spec** open a version picker instead of erroring (section 6.4).
+Resolution: `install` uses the remote index; `use`/`uninstall`/`run`/`exec`
+prefer installed versions, including LTS/latest lines (nvm behavior).
+`nvm <anything>`
 behaves identically to `rose <anything>` - the alias exists for nvm users, and
 `nvm doctor` is the same doctor. If a *different* `nvm` (e.g. nvm-windows) already
 owns that name, setup fails loudly with the collision error below rather than
@@ -411,7 +415,7 @@ touches the shim path.
 
 | View | Trigger | Notes |
 |---|---|---|
-| Version picker | `rose use`, `install`, `pin` with no spec | fuzzy search, runtime tabs (node/bun/deno), shows installed vs remote, lts groups |
+| Version picker | `rose use`, `install`, `uninstall`, `pin` with no spec | fuzzy search, runtime tabs (node/bun/deno), installed vs remote (uninstall: installed only), lts groups |
 | Pin consent screen | `rose pin` (interactive) | renders the actual diff (section 6.1) with syntax highlighting, y/n/abort |
 | Install progress | `rose install <spec>` | per-runtime multi-bar (download -> verify -> unpack), interruptible with clear resume semantics |
 | Doctor report | `rose doctor` (TTY) | grouped pass/fail panels with the section 6.3 error rendering, remediation selectable |
@@ -462,6 +466,8 @@ rose/
 |- README.md
 |- docs/
 |  |- ARCHITECTURE.md   # this document
+|  |- DEVELOPMENT.md    # build, status, data layout, language
+|  |- USAGE.md          # command reference
 |  |- src-layout.md     # source tree + module rules
 |  `- sessions.log      # decisions and implementation log
 |- src/
@@ -481,10 +487,11 @@ Key dependencies: `clap` (CLI), `serde`+`toml`+`serde_json` (state/index),
 (archive unpacking), `dirs` (home directory). The shim code path stays
 dependency-lean for startup latency; the shim build target excludes TUI code.
 
-All user-facing text lives in `src/intl/` (currently `en-IN`). Locale order:
-`--lang` > `ROSE_LANG` > `LC_ALL`/`LANG` > `config.toml` `language` > `en-IN`.
-Clap help strings also come from the catalog, so `rose --lang <tag> --help`
-renders before clap parses.
+All user-facing text lives in `src/intl/` (currently `en-IN`). The language is
+a saved setting, not an environment variable: `rose --lang <tag>` validates the
+tag and writes `language` in `config.toml`; startup reads that key and falls
+back to `en-IN`. Clap help strings also come from the catalog, so `rose
+--lang <tag> --help` renders before clap parses (help does not save the tag).
 
 ---
 

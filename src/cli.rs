@@ -3,21 +3,22 @@
 //!
 //! Help text comes from the intl catalog, so `rose --lang <tag> --help`
 //! renders in that language. The `lang` field is pre-scanned in `main.rs`
-//! before clap builds the help.
+//! before clap builds the help, then saved to `config.toml` after parsing.
+//! The subcommand is optional so `rose --lang <tag>` on its own just saves.
 
 use clap::{Parser, Subcommand};
 
 use crate::intl::{t, Key};
 
 #[derive(Parser)]
-#[command(name = "rose", version, about = t(Key::CliAbout))]
+#[command(name = "rose", version, about = t(Key::CliAbout), arg_required_else_help = true)]
 pub(crate) struct Cli {
-    /// Interface language override (e.g. `en-IN`).
+    /// Interface language to save (e.g. `en-IN`).
     #[arg(long, global = true, value_name = "LOCALE", help = t(Key::CliLang))]
     pub(crate) lang: Option<String>,
 
     #[command(subcommand)]
-    pub(crate) command: Command,
+    pub(crate) command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -83,7 +84,7 @@ pub(crate) enum Command {
     },
     #[command(about = t(Key::CmdUninstall))]
     Uninstall {
-        #[arg(required = true, help = t(Key::ArgUninstallSpec))]
+        #[arg(help = t(Key::ArgUninstallSpec))]
         specs: Vec<String>,
     },
     #[command(about = t(Key::CmdAlias))]
@@ -145,22 +146,41 @@ mod tests {
     fn install_and_uninstall_accept_multiple_targets() {
         let cli = Cli::try_parse_from(["rose", "install"]).expect("bare install opens the picker");
         match cli.command {
-            Command::Install { specs } => assert!(specs.is_empty()),
+            Some(Command::Install { specs }) => assert!(specs.is_empty()),
             _ => panic!("expected install"),
         }
 
         let cli = Cli::try_parse_from(["rose", "install", "node@20", "bun@1"]).unwrap();
         match cli.command {
-            Command::Install { specs } => assert_eq!(specs, ["node@20", "bun@1"]),
+            Some(Command::Install { specs }) => assert_eq!(specs, ["node@20", "bun@1"]),
             _ => panic!("expected install"),
         }
 
-        assert!(Cli::try_parse_from(["rose", "uninstall"]).is_err());
-        let cli = Cli::try_parse_from(["rose", "uninstall", "node@20", "bun@1"]).unwrap();
+        assert!(Cli::try_parse_from(["rose", "uninstall"]).is_ok());
+        let cli = Cli::try_parse_from(["rose", "uninstall"]).unwrap();
         match cli.command {
-            Command::Uninstall { specs } => assert_eq!(specs, ["node@20", "bun@1"]),
+            Some(Command::Uninstall { specs }) => assert!(specs.is_empty()),
             _ => panic!("expected uninstall"),
         }
+
+        let cli = Cli::try_parse_from(["rose", "uninstall", "node@20", "bun@1"]).unwrap();
+        match cli.command {
+            Some(Command::Uninstall { specs }) => assert_eq!(specs, ["node@20", "bun@1"]),
+            _ => panic!("expected uninstall"),
+        }
+    }
+
+    #[test]
+    fn bare_rose_shows_help_but_lang_alone_parses() {
+        assert!(Cli::try_parse_from(["rose"]).is_err());
+
+        let cli = Cli::try_parse_from(["rose", "--lang", "en-IN"]).unwrap();
+        assert_eq!(cli.lang.as_deref(), Some("en-IN"));
+        assert!(cli.command.is_none());
+
+        let cli = Cli::try_parse_from(["rose", "--lang=en-US", "ls"]).unwrap();
+        assert_eq!(cli.lang.as_deref(), Some("en-US"));
+        assert!(matches!(cli.command, Some(Command::Ls)));
     }
 
     #[test]

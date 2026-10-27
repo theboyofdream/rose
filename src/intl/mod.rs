@@ -1,9 +1,10 @@
 //! Minimal, dependency-free internationalization.
 //!
 //! Every user-facing string lives in a locale catalog (`en_in.rs`). The active
-//! locale is resolved once at startup from `--lang`, `ROSE_LANG`,
-//! `LC_ALL`/`LANG`, or `config.toml` (`language`), in that order, and falls
-//! back to `en-IN`.
+//! locale is resolved once at startup from `--lang` or the `language` key in
+//! `config.toml`, and falls back to `en-IN`. `rose --lang <tag>` saves the tag,
+//! so it is a setting rather than a per-command override; no environment
+//! variables are consulted.
 //!
 //! Adding a language:
 //! 1. add a variant to `Lang` and a module under `src/intl/`
@@ -58,6 +59,7 @@ impl Lang {
 pub enum Key {
     // intl
     LangUnknown,
+    LangSet,
 
     // cli
     CliAbout,
@@ -243,6 +245,11 @@ pub enum Key {
     PickConfirm,
     PickCancelled,
     PickNoMatch,
+    PickNothingInstalled,
+    PickNothingInstalledHelp,
+    PickInstalledTitle,
+    PickInstalledPrompt,
+    PickInstalledBad,
 
     // commands/run + use_ + which
     InstallItHelp,

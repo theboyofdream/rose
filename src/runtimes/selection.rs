@@ -4,6 +4,8 @@
 //! - `resolve_prefer_installed`: highest INSTALLED version matching the spec,
 //!   else the index resolution - `rose use 20` prefers what you already have.
 //!   Bare runtimes ("rose use bun") mean highest installed (nvm's `use node`).
+//! - LTS/latest specs follow nvm: use the highest installed release in the
+//!   line, and consult the remote index only to build the "not installed" hint.
 //! - `run_exec_version`: a bare runtime ("rose run node") means the configured
 //!   default - exactly what the M1 shims will resolve - while explicit specs
 //!   resolve installed-preferred, then the index.
@@ -11,7 +13,7 @@
 use crate::common::config;
 use crate::common::errors::{Code, Error, Result};
 use crate::intl::Key;
-use crate::runtimes::{self, spec::Spec, spec::TargetSpec};
+use crate::runtimes::{self, spec, spec::Spec, spec::TargetSpec};
 use crate::tf;
 
 pub fn resolve_prefer_installed(target: &TargetSpec) -> Result<String> {
@@ -29,8 +31,8 @@ pub fn resolve_prefer_installed(target: &TargetSpec) -> Result<String> {
         )
         .help(tf!(Key::SelNoneInstalledHelp, rt = target.runtime.as_str())));
     }
-    if matches!(target.spec, Spec::Lts(_) | Spec::LtsLatest) {
-        return runtimes::resolve_spec(target); // lts lines need the index
+    if matches!(target.spec, Spec::Latest | Spec::Lts(_) | Spec::LtsLatest) {
+        return resolve_installed_or_index(target);
     }
     let installed = runtimes::installed(target.runtime)?;
     let best = installed
@@ -44,6 +46,29 @@ pub fn resolve_prefer_installed(target: &TargetSpec) -> Result<String> {
         return Ok(v.clone());
     }
     runtimes::resolve_spec(target)
+}
+
+/// nvm-compatible LTS/latest policy: prefer an installed release, and only ask
+/// the index when nothing installed matches so the error can name the exact
+/// version to install. LTS membership comes from the index (version dirs do
+/// not record it). Non-LTS runtimes keep the existing "no LTS lines" error.
+fn resolve_installed_or_index(target: &TargetSpec) -> Result<String> {
+    if matches!(target.spec, Spec::Lts(_) | Spec::LtsLatest) && !target.runtime.supports_lts() {
+        return runtimes::resolve_spec(target);
+    }
+    let installed = runtimes::installed(target.runtime)?;
+    let hit = if matches!(target.spec, Spec::Latest) {
+        installed.first().cloned()
+    } else if installed.is_empty() {
+        None
+    } else {
+        let index = runtimes::fetch_index(target.runtime)?;
+        spec::resolve_installed(&target.spec, &installed, &index)
+    };
+    match hit {
+        Some(v) => Ok(v),
+        None => runtimes::resolve_spec(target),
+    }
 }
 
 pub fn run_exec_version(target: &TargetSpec) -> Result<String> {

@@ -406,3 +406,255 @@ Verified:
 
 NOT COMMITTED (per AGENTS.md: wait for user verification).
 Suggested: `feat: install and uninstall multiple targets`
+
+2026-10-27 23:45
+Feature: language is a saved setting
+
+User rejected the two existing language mechanisms (per-command `--lang` and
+the `ROSE_LANG` env var): language must be rose-owned, saved once, and kept
+until changed again.
+
+Decisions:
+- `--lang <tag>` is a setter: validate, write `language` in config.toml, then
+  run the subcommand if one was given.
+- `rose --lang <tag>` alone is valid (subcommand is now optional). It saves
+  and prints "interface language set to <tag>", exit 0.
+- Startup reads only config.toml `language` -> en-IN. Language env vars
+  (ROSE_LANG, LC_ALL, LC_MESSAGES, LANG) are gone.
+- Tag is stored canonically (`en-US` -> `en-IN`). Unknown tag = ROSE-E1004,
+  exit 2, saved value untouched.
+- `--help` still renders in the pre-scanned tag but never writes config
+  (clap exits before persistence).
+
+Implementation:
+- main.rs: config-only resolution; after parse, persist `cli.lang` and
+  confirm when no subcommand. Removed env_or_config_lang(). Bare `rose`
+  still shows help (arg_required_else_help, exit 2).
+- cli.rs: `command: Option<Command>`; `--lang` help now says "saved for
+  future runs".
+- common/config.rs: Config::set_language().
+- intl: Key::LangSet = "interface language set to {lang}"; module docs and
+  Key::CliLang updated.
+- README.md, docs/src-layout.md, docs/ARCHITECTURE.md: language is a saved
+  setting; env vars removed.
+
+Verified:
+- cargo +stable-x86_64-pc-windows-gnu check --all-targets clean.
+- cargo +stable-x86_64-pc-windows-gnu test --all-targets: 29 passed (new cli
+  test: bare `rose` errors, `--lang` alone parses, `--lang ... ls` parses).
+- Smoke (fresh ROSE_HOME): `rose --lang en-IN` -> confirmation + config
+  language = "en-IN", exit 0; `rose --lang en_US.UTF-8 ls` -> stored en-IN;
+  `rose --lang fr` -> ROSE-E1004 exit 2, config untouched; ROSE_LANG=fr
+  ignored; `rose --lang=en-IN ls` persists then lists; later runs read the
+  config; bare `rose` help exit 2; `--lang` without value exit 2.
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `feat: save interface language in config`
+2026-10-27 23:55
+Docs: README is public-facing, dev docs moved to docs/
+
+User: README is the public/marketing doc; development details belong in the
+docs/ folder.
+
+Decisions:
+- README keeps only the pitch, feature list, quick start, a one-line status,
+  and doc links.
+- New docs/DEVELOPMENT.md holds status/milestones, build + test commands
+  (MSVC/GNU toolchain and the -D warnings check), data layout, and the
+  language setting details.
+- docs/src-layout.md Build section now points at DEVELOPMENT.md (no duplicate
+  commands); ARCHITECTURE.md section 8 tree lists DEVELOPMENT.md.
+- No code changes.
+
+Verified:
+- Docs only; last cargo test run: 29 tests green, check clean with
+  -D warnings.
+2026-10-27 23:59
+Docs: add docs/USAGE.md command reference
+
+User asked for a usage doc covering how to use rose and every command
+variation. Added docs/USAGE.md with:
+
+- command map (all 18 subcommands and their variations)
+- target grammar: node/bun/deno, bare specs = node, LTS, no semver ranges,
+  package managers rejected
+- per-command examples and semantics: install, use/default, uninstall, ls,
+  current, which, ls-remote, run, exec, alias/unalias, cache, --lang, stubs
+- saved state (config.toml shape), environment variables, exit codes, error
+  IDs, rustc-style error example
+- known gaps: stubs; aliases stored but not expanded; `ls-remote lts`,
+  `lts/*`, and `latest` print the full index (only `lts/<name>` filters)
+
+Linked from the README docs list and DEVELOPMENT.md; added to the
+ARCHITECTURE.md section 8 tree.
+
+Verified docs against `rose <cmd> --help` for every subcommand and smoke
+tests (alias/current output, ls-remote counts: plain/lts = 875 rows,
+lts/iron = 28). No code changes.
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `docs: add command usage reference`
+2026-10-28 00:10
+Feature: uninstall picker for bare `rose uninstall`
+
+User wants the same no-argument picker as install/use. Pin will get the same
+picker when pin itself ships (M3) - the user chose that scope, so bare `pin`
+stays a stub instead of prompting and then failing.
+
+Decisions:
+- Bare `rose uninstall` in a terminal opens an installed-only picker: runtime
+  menu, then numbered installed versions (default marked `*`, blank = newest).
+  No remote index and no extra confirmation step.
+- Pipes/CI still fail with ROSE-E2000; pass a target there.
+- The picker returns an exact version and then the normal uninstall path runs,
+  so retry/in-use behavior is identical to `rose uninstall <spec>`.
+- Batch/target behavior is unchanged.
+
+Implementation:
+- cli.rs: Uninstall specs are no longer required.
+- commands/uninstall.rs: empty targets -> picker::pick_installed_target.
+- commands/picker.rs: pick_installed_target, any_installed,
+  pick_installed_runtime (loops when a runtime has nothing installed),
+  pick_installed_version, parse_version_choice (blank/index/exact, optional
+  `v`).
+- intl: PickNothingInstalled(+Help), PickInstalledTitle/Prompt/Bad;
+  PickPassTarget/PickBare now take {action}; ArgUninstallSpec mentions the
+  picker.
+- docs/USAGE.md and ARCHITECTURE.md (CLI list, picker list, TUI table).
+
+Verified:
+- cargo +stable-x86_64-pc-windows-gnu test --all-targets: 30 passed (new
+  parse_version_choice test; bare uninstall parse test).
+- check clean with -D warnings.
+- Smoke (temp ROSE_HOME, fake version dirs): bare uninstall with piped stdin
+  -> ROSE-E2000 with uninstall-specific help; `uninstall 20` removes the
+  highest 20.x; batch with one missing runtime continues, summary + exit 1;
+  ls/current reflect the removal.
+- The prompt flow itself needs a real TTY, unavailable in this shell; choice
+  parsing and the picker entry are unit tested.
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `feat: add uninstall picker`
+2026-10-28 00:20
+Q&A: LTS/latest target forms; docs rows
+
+User asked whether `rose install/uninstall/pin node@lts` and `node@latest`
+(and similar) are supported.
+
+Findings (verified in a temp ROSE_HOME):
+- The target parser accepts `node@lts`, `node@lts/*`, `node@*`, `node@latest`,
+  `node@lts/iron` (case-insensitive; bare forms imply node).
+- install: node LTS/latest forms work; `bun@lts`/`deno@lts` fail ROSE-E2000
+  (no LTS lines); `bun@latest`/`deno@latest` work.
+- use/uninstall/run/exec: LTS/latest specs resolve the newest REMOTE release
+  (today: latest=26.12.1, lts=24.22.1, lts/iron=20.20.2) and require that
+  exact version to be installed. They do not prefer an installed member of the
+  LTS line. Major/minor specs (`node@20`) do prefer installed.
+- ls-remote: lts/lts/*/latest print the full index (known gap); lts/<name>
+  filters by line.
+- pin: still a stub, so no form does anything yet.
+- Added `node@lts` and `node@latest` rows to the docs/USAGE.md target table.
+
+No code changes.
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+2026-10-28 00:40
+Research: how nvm resolves install vs use/uninstall (LTS, latest, node)
+
+Read nvm.sh + README from nvm-sh/nvm master. Core rule: `install` resolves
+against the REMOTE index; `use`/`uninstall`/`run`/`exec`/`which`/`alias`
+resolve against INSTALLED versions only.
+
+Details:
+- nvm_version (used by use/uninstall/etc) always ends in `nvm_ls` (installed
+  dirs), never nvm_ls_remote. If nothing matches it errors
+  `N/A: version "<x>" is not yet installed.` and points at `nvm install`.
+- `nvm use 20` = highest installed 20.x; `nvm use 20.11` = highest installed
+  20.11.x; `nvm use v20.11.1` = that exact version if installed.
+- `nvm install 20` = highest remote 20.x (nvm_remote_version). So install and
+  use differ on purpose; nvm never auto-installs from `use`.
+- LTS: `--lts`, `--lts=<name>`, `lts/*`, `lts/<name>` are accepted by install,
+  use, uninstall, run, exec, ls-remote. For use/uninstall they filter the
+  INSTALLED list by recorded LTS status (.lts-status, written whenever
+  index.tab is downloaded); lts/* = newest installed LTS, lts/iron = newest
+  installed iron, even if a newer iron release exists remotely. Only install
+  fetches the newest remote LTS. If LTS status was never recorded, nvm asks
+  for one `nvm ls-remote` run.
+- `node` is an implicit alias: install node = newest remote release; use node
+  = newest installed release (resolved through the "stable" implicit alias,
+  which picks the newest installed EVEN-major line; odd majors are
+  "unstable"). `nvm alias default node` is documented as "latest installed".
+- nvm has no `latest` version keyword; only node/stable/unstable/iojs. Rose's
+  `latest` is a rose extension.
+- uninstall: exactly one pattern (no batch, no picker; shell completion lists
+  versions). Resolves installed, refuses the currently active version
+  ("Cannot uninstall currently-active node version"), and deletes aliases that
+  pointed at the removed version.
+- ls-remote: plain = all rows; `--lts`/`lts/*` = LTS rows only; `lts/<name>`
+  = that line only. Rose currently prints the full index for lts/lts/*/latest
+  (confirmed gap).
+
+Rose today vs nvm:
+- install: same (remote).
+- use/uninstall/run/exec: Major/Minor prefer installed (nvm-like), but
+  Lts/LtsLatest/Latest resolve newest REMOTE and require that exact version,
+  so `rose use node@lts` fails when any older LTS-line version is installed.
+- bare `node`/runtime = newest installed (close to nvm's use node; differs
+  only for odd majors, which nvm treats as unstable).
+- ls-remote lts/lts/*/latest: no filtering (gap).
+- no automatic install from use (same as nvm).
+
+Recommended, not implemented yet (awaiting user choice):
+1. Make use/uninstall/run/exec resolve Lts/LtsLatest/Latest against installed
+   versions first, using the cached index to map versions to LTS lines; fall
+   back to remote resolution only to build the not-installed hint. This makes
+   `rose use node@lts` pick 22.23.4 when that is what is installed.
+2. Fix ls-remote lts/lts/*/latest to filter rows like nvm.
+3. Keep rose's `latest` keyword (documented as a rose extension) and decide
+   whether bare `node` should skip odd majors like nvm's "stable" alias.
+
+No code changes in this step.
+2026-10-28 01:00
+Feature: LTS/latest targets prefer installed versions (nvm parity)
+
+Decision: follow nvm's split. `install` keeps resolving the remote index;
+`use`, `uninstall`, `run`, `exec` resolve installed versions first, so
+`rose use node@lts` picks the newest installed LTS instead of demanding the
+newest remote LTS. The index is still consulted for LTS line membership (or
+when nothing installed matches) only to name the exact version in the
+not-installed hint.
+
+Implementation:
+- runtimes/spec.rs: new `resolve_installed(spec, installed, index)`:
+  Latest = installed.first(); LtsLatest = newest installed release the index
+  marks as LTS; Lts(name) = newest installed release from that line.
+  Major/Minor stay on the caller's existing scan.
+- runtimes/selection.rs: `resolve_prefer_installed` now routes Latest/Lts/
+  LtsLatest through `resolve_installed_or_index`. That helper skips the index
+  for Latest, short-circuits non-LTS runtimes to the existing `ROSE-E2000`
+  "no LTS lines" error, and falls back to `resolve_spec` only when nothing
+  installed matches.
+- Docs: USAGE.md resolution table + use/uninstall/run/exec notes;
+  ARCHITECTURE.md section 6 one-line policy; sessions.log.
+
+Behavior after the change (temp ROSE_HOME, real cached index, fake version
+dirs 26.12.1, 22.23.4, 20.20.2):
+- `use node@lts` -> 22.23.4 (was: error wanting 24.22.1)
+- `use lts/iron` -> 20.20.2
+- `use node@lts/jod` -> 22.23.4
+- `use node@latest` -> 26.12.1
+- `use bun@latest` with only 1.0.0 installed -> 1.0.0 (remote is 1.4.4)
+- `use bun@lts` -> ROSE-E2000 "no LTS lines" (unchanged)
+- `run node@lts` resolved 22.23.4 (binary absent in the fake dir, so the
+  not-installed error named that version)
+- `uninstall node@lts` removed 22.23.4; next `use node@lts` -> 20.20.2
+- nothing installed: `use node@lts` still errors with the remote hint
+  (v24.22.1); only non-LTS 26.12.1 installed: same error, while
+  `use node@latest` -> 26.12.1.
+
+Tests: 31 passed (new spec::resolve_installed table test). Build clean with
+-D warnings. ls-remote lts/lts/*/latest filtering remains a known gap (next
+candidate). No active-version guard added to uninstall (separate decision).
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `feat: prefer installed versions for lts/latest targets`

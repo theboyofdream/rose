@@ -1,7 +1,7 @@
 //! User-level config: `<ROSE_HOME>/config.toml`.
 //!
 //! ```toml
-//! language = "en-IN"    # interface language (optional)
+//! language = "en-IN"    # interface language, saved by `rose --lang`
 //!
 //! [defaults]           # global default version per runtime (set by `rose use`)
 //! node = "20.19.0"
@@ -22,7 +22,7 @@ use crate::tf;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Config {
-    /// Interface language (`en-IN`); `--lang` and env vars override it.
+    /// Interface language (`en-IN`), saved by `rose --lang` and read at startup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
     #[serde(default)]
@@ -69,6 +69,10 @@ impl Config {
         self.defaults.get(runtime)
     }
 
+    pub fn set_language(&mut self, tag: &str) {
+        self.language = Some(tag.to_string());
+    }
+
     pub fn set_default_version(&mut self, runtime: &str, version: &str) {
         self.defaults.insert(runtime.to_string(), version.to_string());
     }
@@ -83,7 +87,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rose-cfg-test-{}", std::process::id()));
         let path = dir.join("config.toml");
         let mut cfg = Config::default();
-        cfg.language = Some("en-IN".into());
+        cfg.set_language("en-IN");
         cfg.set_default_version("node", "20.19.0");
         cfg.aliases.insert("lts".into(), "20".into());
         cfg.save_to(&path).expect("save");

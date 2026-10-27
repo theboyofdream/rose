@@ -6,12 +6,15 @@ pub fn text(key: Key) -> &'static str {
     match key {
         // intl
         Key::LangUnknown => "unsupported language `{lang}` (supported: {supported})",
+        Key::LangSet => "interface language set to {lang}",
 
         // cli
         Key::CliAbout => {
             "JS runtime version manager (node/bun/deno) - volta-style auto-switching, nvm-style CLI"
         }
-        Key::CliLang => "Interface language (e.g. `en-IN`); overrides ROSE_LANG, LANG, and config",
+        Key::CliLang => {
+            "Interface language (e.g. `en-IN`); saved for future runs by `rose --lang <LOCALE>`"
+        }
         Key::CmdInstall => {
             "Install a runtime version (e.g. `rose install node@20`, `bun@1.2`, `deno`)"
         }
@@ -40,7 +43,9 @@ pub fn text(key: Key) -> &'static str {
         Key::ArgExecSpec => "Target spec, e.g. `20` or `bun@1.2`",
         Key::ArgExecCmd => "Command and arguments (trailing, may start with `-`)",
         Key::CmdUninstall => "Uninstall one or more versions",
-        Key::ArgUninstallSpec => "One or more target specs, e.g. `node@20 bun@1.2`",
+        Key::ArgUninstallSpec => {
+            "One or more target specs, e.g. `node@20 bun@1.2`; bare = interactive picker"
+        }
         Key::BatchFailed => "{failed} of {total} targets failed",
         Key::CmdAlias => "Named aliases (nvm-style, e.g. `default -> 20`)",
         Key::ArgAliasName => "Existing alias to inspect",
@@ -190,9 +195,9 @@ pub fn text(key: Key) -> &'static str {
         Key::PickNeedsSpec => "`rose {action}` needs a version spec",
         Key::PickNeedsTty => "interactive selection requires a terminal (stdin+stdout)",
         Key::PickPassTarget => {
-            "pass a target: `rose install 20` | `rose install bun@1.2` | `rose install deno`"
+            "pass a target: `rose {action} 20` | `rose {action} bun@1.2` | `rose {action} deno`"
         }
-        Key::PickBare => "bare `rose install` in a terminal opens the runtime/version picker",
+        Key::PickBare => "bare `rose {action}` in a terminal opens the picker",
         Key::PickStdin => "cannot read from stdin",
         Key::PickSelectRuntime => "select a runtime:",
         Key::PickInstalledDefault => "{count} installed, default v{version}",
@@ -207,6 +212,13 @@ pub fn text(key: Key) -> &'static str {
         Key::PickConfirm => "install {rt} v{version}{lts}? [Y/n]: ",
         Key::PickCancelled => "  cancelled - pick another filter",
         Key::PickNoMatch => "  ? no {rt} version matches `{filter}` - try again",
+        Key::PickNothingInstalled => "no installed versions to choose from",
+        Key::PickNothingInstalledHelp => "install one first: `rose install lts`",
+        Key::PickInstalledTitle => "select a {rt} version to {action}:",
+        Key::PickInstalledPrompt => {
+            "version [1-{max}, or exact version, blank = v{default}]: "
+        }
+        Key::PickInstalledBad => "  ? pick 1-{max}, or one of: {versions}",
 
         // commands/run + use_ + which
         Key::InstallItHelp => "install it: `rose install {rt}@{version}`",

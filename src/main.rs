@@ -5,7 +5,7 @@
 //! decides how we print our own name in messages. CLI schema is in `cli.rs`;
 //! handlers live in `commands/`.
 
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 
 mod cli;
 mod commands;
@@ -17,6 +17,9 @@ mod runtimes;
 
 use cli::{CacheOp, Cli, Command};
 use commands::util::{report, report_batch};
+use common::config::Config;
+use common::errors::{Code, Error};
+use intl::Key;
 
 /// Reads `--lang <tag>` / `--lang=<tag>` before clap builds help text, so the
 /// help itself is rendered in the requested language.
@@ -36,17 +39,9 @@ fn lang_flag() -> Option<String> {
     None
 }
 
-/// Locale from the environment or config, in priority order.
-fn env_or_config_lang() -> Option<String> {
-    for var in ["ROSE_LANG", "LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(v) = std::env::var(var) {
-            let v = v.trim();
-            if !v.is_empty() && v != "C" && v != "POSIX" {
-                return Some(v.to_string());
-            }
-        }
-    }
-    common::config::Config::load().language
+/// Locale already saved in `config.toml`; there are no language env vars.
+fn config_lang() -> Option<String> {
+    Config::load().language
 }
 
 /// Which name the user invoked us by (`rose` or `nvm`).
@@ -66,44 +61,80 @@ fn invoked_as() -> &'static str {
         .unwrap_or("rose")
 }
 
+/// An explicit `--lang` names an unsupported language: fail before doing work.
+fn fail_locale(title: String) -> ! {
+    let err = Error::new(Code::InvalidLocale, title);
+    eprintln!("{err}");
+    std::process::exit(2);
+}
+
 fn main() {
     let explicit = lang_flag();
-    let choice = explicit.clone().or_else(env_or_config_lang);
-    if let Err(title) = intl::init(choice.as_deref(), explicit.is_some()) {
-        let err = common::errors::Error::new(common::errors::Code::InvalidLocale, title);
-        eprintln!("{err}");
-        std::process::exit(2);
+    let stored = config_lang();
+    let choice = explicit.as_deref().or(stored.as_deref());
+    if let Err(title) = intl::init(choice, explicit.is_some()) {
+        fail_locale(title);
     }
 
     let bin = invoked_as();
-    let cli = Cli::parse();
-    // clap already saw the flag during the pre-scan; keep the field live.
-    if let Some(l) = cli.lang.as_deref() {
-        let _ = intl::init(Some(l), true);
-    }
+    let mut cli = Cli::parse();
+
+    // `--lang` is a setter, not a one-shot override: save the canonical tag so
+    // the next run starts in that language. Paired with a subcommand it also
+    // runs that subcommand; on its own it only confirms.
+    let saved = match cli.lang.take() {
+        Some(tag) => {
+            if let Err(title) = intl::init(Some(&tag), true) {
+                fail_locale(title);
+            }
+            let tag = intl::active().code().to_string();
+            let mut cfg = Config::load();
+            cfg.set_language(&tag);
+            if let Err(e) = cfg.save() {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+            Some(tag)
+        }
+        None => None,
+    };
 
     let code = match cli.command {
-        Command::Install { specs } => report_batch(commands::install::run(specs)),
-        Command::Use { spec } => report(commands::use_::run(spec, "use")),
-        Command::Default { spec, .. } => report(commands::use_::run(spec, "default")),
-        Command::Pin { .. } => commands::pin::run(bin),
-        Command::Unpin { .. } => commands::pin::run_unpin(bin),
-        Command::Ls => report(commands::ls::run()),
-        Command::LsRemote { spec } => report(commands::ls_remote::run(spec)),
-        Command::Current => report(commands::current::run()),
-        Command::Which { tool } => report(commands::which::run(&tool)),
-        Command::Run { spec, args } => report(commands::run::run(&spec, &args)),
-        Command::Exec { spec, cmd } => report(commands::exec::run(&spec, &cmd)),
-        Command::Uninstall { specs } => report_batch(commands::uninstall::run(specs)),
-        Command::Alias { name, spec } => report(commands::alias::run(name, spec)),
-        Command::Unalias { name } => report(commands::alias::run_unalias(&name)),
-        Command::Cache { op } => report(match op {
+        None => {
+            // `arg_required_else_help` guards bare `rose`, so this is the
+            // `rose --lang <tag>` case.
+            match saved {
+                Some(tag) => {
+                    println!("{}", crate::tf!(Key::LangSet, lang = tag));
+                    0
+                }
+                None => {
+                    let _ = Cli::command().print_help();
+                    2
+                }
+            }
+        }
+        Some(Command::Install { specs }) => report_batch(commands::install::run(specs)),
+        Some(Command::Use { spec }) => report(commands::use_::run(spec, "use")),
+        Some(Command::Default { spec, .. }) => report(commands::use_::run(spec, "default")),
+        Some(Command::Pin { .. }) => commands::pin::run(bin),
+        Some(Command::Unpin { .. }) => commands::pin::run_unpin(bin),
+        Some(Command::Ls) => report(commands::ls::run()),
+        Some(Command::LsRemote { spec }) => report(commands::ls_remote::run(spec)),
+        Some(Command::Current) => report(commands::current::run()),
+        Some(Command::Which { tool }) => report(commands::which::run(&tool)),
+        Some(Command::Run { spec, args }) => report(commands::run::run(&spec, &args)),
+        Some(Command::Exec { spec, cmd }) => report(commands::exec::run(&spec, &cmd)),
+        Some(Command::Uninstall { specs }) => report_batch(commands::uninstall::run(specs)),
+        Some(Command::Alias { name, spec }) => report(commands::alias::run(name, spec)),
+        Some(Command::Unalias { name }) => report(commands::alias::run_unalias(&name)),
+        Some(Command::Cache { op }) => report(match op {
             CacheOp::Dir => commands::cache::run_dir(),
             CacheOp::Clean => commands::cache::run_clean(),
         }),
-        Command::Setup { .. } => commands::setup::run(bin),
-        Command::Doctor => commands::doctor::run(bin),
-        Command::Ui => commands::ui::run(bin),
+        Some(Command::Setup { .. }) => commands::setup::run(bin),
+        Some(Command::Doctor) => commands::doctor::run(bin),
+        Some(Command::Ui) => commands::ui::run(bin),
     };
 
     std::process::exit(code);

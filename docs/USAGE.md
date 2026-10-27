@@ -1,0 +1,328 @@
+# Usage
+
+Command reference for rose 0.0.1. `rose --help` lists the commands;
+`rose <command> --help` shows that command's arguments. Build and status notes
+are in [DEVELOPMENT.md](DEVELOPMENT.md).
+
+## Command map
+
+| command            | variations                              |
+| ------------------ | --------------------------------------- |
+| `install`          | picker, `<target>`, `<target>...`       |
+| `use` / `default`  | picker, `<target>`                      |
+| `uninstall`        | picker, `<target>...`                   |
+| `ls`               | none                                    |
+| `ls-remote`        | none, `[filter]`                        |
+| `current`          | none                                    |
+| `which`            | `<tool>`                                |
+| `run`              | `<target> [args...]`                    |
+| `exec`             | `<target> [--] <command> [args...]`     |
+| `alias`            | none, `<name>`, `<name> <spec>`         |
+| `unalias`          | `<name>`                                |
+| `cache`            | `dir`, `clean`                          |
+| `setup`            | `[--force]`                             |
+| `pin`              | `[specs...] [--to FILE] [--yes]`        |
+| `unpin`            | `<target>`                              |
+| `doctor`           | none                                    |
+| `ui`               | none                                    |
+
+Global options: `--lang <LOCALE>`, `-h`/`--help`, `-V`/`--version`.
+
+The last five commands (`setup`, `pin`, `unpin`, `doctor`, `ui`) parse but
+print "not implemented yet" (exit 1).
+
+## Targets
+
+Every `<target>` uses the same grammar:
+
+| input        | meaning                                     |
+| ------------ | ------------------------------------------- |
+| `node@20`    | node, highest 20.x                          |
+| `node@lts`   | node, newest LTS release                    |
+| `node@latest`| node, newest release                        |
+| `bun@1.2`    | bun, highest 1.2.x                          |
+| `deno@2.1.3` | deno, exactly 2.1.3                         |
+| `node`       | node, newest available                      |
+| `bun`        | bun, newest available                       |
+| `20`         | node, highest 20.x (bare spec = node)       |
+| `lts`        | node, newest LTS line                       |
+| `lts/iron`   | node, newest iron release                   |
+| `latest`     | node, newest release                        |
+| `v20.11.1`   | node, exactly 20.11.1                       |
+
+Rules:
+
+- `@` splits runtime and version spec; the runtime name is case-insensitive.
+- A bare name that is not a runtime is a node version spec.
+- No semver ranges yet: `20.x`, `>=18`, `^20` are rejected.
+- LTS specs apply to node only.
+- `pnpm`, `yarn`, `npm`, `corepack` are rejected (`ROSE-E2000`): rose manages
+  runtimes, not package managers.
+- Unknown runtimes (`python@3`) are rejected (`ROSE-E2000`).
+
+How a target resolves:
+
+| commands                          | resolves against          |
+| --------------------------------- | ------------------------- |
+| `install`                         | remote index              |
+| `use`, `uninstall`, `run`, `exec` | installed versions first  |
+
+- `lts`, `lts/*` pick the newest **installed** LTS release; `lts/iron` the
+  newest installed release from that line.
+- `latest` picks the newest **installed** release.
+- `20`, `20.11`, `v20.11.1` match installed versions.
+- When nothing installed matches, the remote index is consulted only to name
+  the exact version in the `ROSE-E4001` install hint.
+- This matches nvm: `nvm install` goes remote, `nvm use` stays local.
+
+## install
+
+```sh
+rose install                       # interactive picker (terminal on stdin)
+rose install node@20               # highest 20.x
+rose install lts/iron
+rose install bun@1.2
+rose install deno
+rose install node@20 bun@1.2 deno  # batch
+```
+
+- A bare `rose install` asks for runtime, version filter, and confirmation.
+  In a pipe or CI it fails with `ROSE-E2000`; pass a target instead.
+- Targets run in order; one failure does not stop the rest. A final
+  `N of M targets failed` summary is printed and the exit code is 1.
+- An already-installed version prints "already installed" and counts as a
+  success.
+- Archives are cached in `cache/dist` and reused; every archive is checksum
+  verified before unpacking.
+- Progress and install lines go to stderr.
+
+## use / default
+
+```sh
+rose use 20          # global node default -> highest installed 20.x
+rose use bun@1.2
+rose use bun         # highest installed bun
+rose use             # interactive picker
+rose default 20      # exact synonym of use
+```
+
+- Writes `[defaults]` in `config.toml`, one value per runtime.
+- The chosen version must already be installed; otherwise `ROSE-E4001` with
+  an `rose install ...` hint.
+- The highest installed match wins, including `lts`, `lts/*`, `lts/iron`, and
+  `latest` (nvm-compatible: `use` never picks a newer remote release).
+- The remote index is only consulted when nothing installed matches, to name
+  the version in the error hint.
+- Bare runtime (`rose use node`) means highest installed.
+- No automatic install.
+
+## uninstall
+
+```sh
+rose uninstall                    # picker: installed runtimes + versions
+rose uninstall node@20            # highest installed 20.x
+rose uninstall node@20 bun@1.2    # batch
+```
+
+- Bare `rose uninstall` picks from **installed** versions only: runtime menu,
+  then a numbered version list (`*` marks the default, blank picks the
+  newest). Pipes/CI fail with `ROSE-E2000`; pass a target there.
+- Each target resolves to the highest matching installed version:
+  `node@lts` removes the newest installed LTS, `node@latest` the newest
+  installed release.
+- Failures continue the batch; exit code 1 when any target failed.
+- Windows in-use files are retried 3 times, then `ROSE-E4002`.
+- The default is not cleared: `ls` and `current` will flag it as missing.
+
+## ls / current / which
+
+```sh
+rose ls                # node:  v20.19.0 *  v18.20.4
+rose current           # defaults per runtime + installed state
+rose which node        # absolute path for the default node
+rose which npm
+```
+
+`ls`:
+
+- One line per runtime, newest first; `*` marks the configured default.
+- A configured but removed default shows `(default vX not installed)`.
+- Nothing installed anywhere shows `(nothing installed - try: rose install lts)`.
+
+`current`:
+
+- Prints each configured default, flagged when its version dir is gone.
+- Exits 1 with a help block when no default is configured.
+
+`which`:
+
+- Prints the absolute path for `node`, `npm`, `npx`, `bun`, `bunx`, or `deno`.
+- Uses the configured default only; it errors when the default is missing or
+  not installed.
+- Unknown tools fail with `ROSE-E2000`.
+
+## ls-remote
+
+```sh
+rose ls-remote              # full node index
+rose ls-remote 20           # node 20.x
+rose ls-remote 20.11        # node 20.11.x
+rose ls-remote v20.11.1     # one node release
+rose ls-remote lts          # accepted; prints the full index for now
+rose ls-remote lts/iron     # one node LTS line
+rose ls-remote bun          # full bun index
+rose ls-remote bun@1.2      # bun 1.2.x
+rose ls-remote deno@2       # deno 2.x
+```
+
+- Output is `v<version> (lts/<name>)   <date>`, newest first.
+- An empty filter prints the whole node index.
+- No match fails with `ROSE-E2001`.
+- The index is cached for 24 hours under `cache/`; a failed refresh falls back
+  to the stale cache with a warning.
+
+## run
+
+```sh
+rose run node@20 --version
+rose run node@20 script.js
+rose run bun@1.2 index.ts
+rose run deno@2 eval "1+1"
+rose run node                 # configured default node
+```
+
+- Runs only the runtime's primary binary (`node`, `bun`, `deno`).
+- Everything after the target is passed to the child verbatim; `--` is
+  optional.
+- A bare runtime means the configured default; an explicit spec prefers the
+  highest installed match, including `lts` and `latest`.
+- `npm`, `npx`, `bunx` are not run targets; use
+  `rose exec <target> -- npm ...` instead.
+- The child's exit code is forwarded.
+
+## exec
+
+```sh
+rose exec 20 -- node -v
+rose exec 20 -- npm --version
+rose exec bun@1.2 -- bun test
+rose exec deno -- deno run main.ts
+```
+
+- Prepends that version's bin directory to `PATH`, so sibling tools (`npm`,
+  `npx`, `bunx`) resolve to the same version.
+- Targets resolve like `run`: installed-first, including `lts`/`latest`.
+- The version must be installed (`ROSE-E4001` otherwise).
+- A missing command fails with `ROSE-E2000`.
+- The child's exit code is forwarded.
+
+## alias / unalias
+
+```sh
+rose alias               # list all aliases
+rose alias lts 20        # create or overwrite
+rose alias lts           # show one
+rose unalias lts         # delete
+```
+
+- Aliases live in `[aliases]` in `config.toml`.
+- Names and specs are stored as plain strings; no validation.
+- Setting or removing an alias is silent on success.
+- Aliases are not expanded by `install`/`use`/`run` yet; they are stored for
+  the nvm-compatible flow that lands with the shims.
+
+## cache
+
+```sh
+rose cache dir      # print <ROSE_HOME>/cache
+rose cache clean    # remove downloaded archives, tmp staging, index caches
+```
+
+`clean` prints how many items (directories/files) were removed.
+
+## Language
+
+```sh
+rose --lang en-IN        # save and exit
+rose --lang en-IN ls     # save, then run ls
+rose ls --lang=en-US     # same; the canonical tag (en-IN) is saved
+```
+
+- The tag is saved in `config.toml`; there are no language environment
+  variables.
+- Invalid tags fail with `ROSE-E1004` (exit 2) and leave the saved value
+  untouched.
+- `--help` renders in the given tag but does not save it.
+- Only `en-IN` ships today.
+
+## Stubs
+
+```sh
+rose setup [--force]              # shims + PATH (M1)
+rose doctor                       # environment diagnostics (M1/M4)
+rose ui                           # TUI dashboard (M5)
+rose pin [specs...] [--to FILE] [--yes]   # project pinning (M3)
+rose unpin <target>               # undo pinning (M3)
+```
+
+Each prints `rose <cmd> is not implemented yet` and exits 1. Flags parse but
+have no effect.
+
+## Saved state
+
+`<ROSE_HOME>/config.toml` (default `~/.rose/config.toml`):
+
+```toml
+language = "en-IN"
+
+[defaults]
+node = "20.19.0"
+
+[aliases]
+lts = "20"
+```
+
+Data directories: `versions/<runtime>/<version>/`, `cache/dist/`,
+`cache/<runtime>-index.json`, `tmp/`.
+
+## Environment
+
+| variable             | effect                                   |
+| -------------------- | ---------------------------------------- |
+| `ROSE_HOME`          | data directory (default `~/.rose`)       |
+| `ROSE_NODE_MIRROR`   | node dist base URL instead of nodejs.org |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` | outbound proxy (lowercase accepted) |
+
+No language environment variables exist.
+
+## Known gaps
+
+- `setup`, `pin`, `unpin`, `doctor`, and `ui` are stubs.
+- Aliases are stored but not expanded by target specs.
+- `ls-remote lts`, `lts/*`, and `latest` print the whole index; only
+  `lts/<name>` filters by line.
+
+## Exit codes
+
+| code    | meaning                                             |
+| ------- | --------------------------------------------------- |
+| `0`     | success                                             |
+| `1`     | command failure, including a partial batch          |
+| `2`     | CLI usage error, or unsupported `--lang`            |
+| child   | `run`/`exec` forward the child process exit code    |
+
+Failures render rustc-style:
+
+```text
+error[ROSE-E2000]: `banana` is not a valid version spec
+  |
+  |  accepted: 20 | 20.11 | 20.11.1 | v20.11.1 | lts | lts/<name> | latest | node
+  |
+  help:
+    1. run `rose ls-remote` to see available versions
+```
+
+Common IDs: `ROSE-E1004` language, `ROSE-E2000` bad spec, `ROSE-E2001` no
+match, `ROSE-E3001` index unavailable, `ROSE-E3002` checksum mismatch,
+`ROSE-E3003` download failed, `ROSE-E3004` network, `ROSE-E4001` not
+installed, `ROSE-E4002` files in use, `ROSE-E4999` store/fs.

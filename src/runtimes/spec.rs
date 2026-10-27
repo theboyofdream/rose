@@ -192,6 +192,31 @@ pub fn resolve(spec: &Spec, index: &[IndexEntry]) -> Option<String> {
     Some(found)
 }
 
+/// Highest installed version matching `spec`. The index is used only to map a
+/// version to its LTS line, because installed dirs carry no metadata.
+/// `installed` is expected newest-first, as returned by `runtimes::installed`.
+pub fn resolve_installed(
+    spec: &Spec,
+    installed: &[String],
+    index: &[IndexEntry],
+) -> Option<String> {
+    let lts_of = |v: &str| {
+        index
+            .iter()
+            .find(|e| e.clean() == v)
+            .and_then(|e| e.lts_name())
+    };
+    match spec {
+        Spec::Latest => installed.first().cloned(),
+        Spec::LtsLatest => installed.iter().find(|v| lts_of(v).is_some()).cloned(),
+        Spec::Lts(name) => installed
+            .iter()
+            .find(|v| lts_of(v).map(|n| n.eq_ignore_ascii_case(name)).unwrap_or(false))
+            .cloned(),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,6 +268,36 @@ mod tests {
         assert_eq!(resolve(&Spec::Lts("IRON".to_string()), &idx).as_deref(), Some("20.19.0"));
         assert_eq!(resolve(&Spec::Latest, &idx).as_deref(), Some("24.0.0"));
         assert_eq!(resolve(&Spec::Major(19), &idx), None);
+    }
+
+    #[test]
+    fn resolve_installed_prefers_installed_lts_and_latest() {
+        let idx = index();
+        // newest-first, like runtimes::installed
+        let installed = vec![
+            "22.14.0".to_string(),
+            "20.19.0".to_string(),
+            "18.20.4".to_string(),
+        ];
+        assert_eq!(
+            resolve_installed(&Spec::LtsLatest, &installed, &idx).as_deref(),
+            Some("22.14.0")
+        );
+        assert_eq!(
+            resolve_installed(&Spec::Lts("iron".into()), &installed, &idx).as_deref(),
+            Some("20.19.0")
+        );
+        assert_eq!(
+            resolve_installed(&Spec::Latest, &installed, &idx).as_deref(),
+            Some("22.14.0")
+        );
+        // no installed LTS member -> None (caller falls back to the index hint)
+        let no_lts = vec!["16.0.0".to_string()];
+        assert_eq!(resolve_installed(&Spec::LtsLatest, &no_lts, &idx), None);
+        assert_eq!(resolve_installed(&Spec::Lts("iron".into()), &no_lts, &idx), None);
+        assert_eq!(resolve_installed(&Spec::Latest, &[], &idx), None);
+        // major/minor stay on the caller's installed scan
+        assert_eq!(resolve_installed(&Spec::Major(20), &installed, &idx), None);
     }
 
     #[test]

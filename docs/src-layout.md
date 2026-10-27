@@ -84,16 +84,21 @@ src/
 - Files are ASCII. Docs are ASCII. No prose literals in `commands/`,
   `runtimes/`, `common/`, or `platforms/` - route them through `intl/`.
 
-## Languages
+## Language
 
-Resolution order (first match wins):
+The language is a saved setting in `config.toml`, not a per-run flag and not an
+environment variable:
 
+```sh
+rose --lang en-IN      # validate + save, then exit
+rose --lang en-IN ls   # save, then run the command
 ```
---lang <tag>  >  ROSE_LANG  >  LC_ALL / LC_MESSAGES / LANG  >  config.toml language  >  en-IN
-```
 
-`--lang` is strict (unknown tag = ROSE-E1004). Env/config values fall back to
-`en-IN` silently. Only `en-IN` ships today; the catalog is ready for more.
+Startup order: `config.toml` `language` > `en-IN`. `--lang` is strict (unknown
+tag = ROSE-E1004, saved value unchanged); a stored tag that no longer parses
+falls back to `en-IN` silently. `--lang` is pre-scanned, so `rose --lang <tag>
+--help` renders in that language (help never writes config: only a real run
+saves the tag). Only `en-IN` ships today; the catalog is ready for more.
 
 ```toml
 # ~/.rose/config.toml
@@ -102,13 +107,4 @@ language = "en-IN"
 
 ## Build
 
-```sh
-cargo build
-cargo test
-```
-
-Windows: install Visual Studio Build Tools (MSVC) or use the GNU toolchain:
-
-```sh
-cargo +stable-x86_64-pc-windows-gnu build
-```
+Build and test commands live in [DEVELOPMENT.md](DEVELOPMENT.md).

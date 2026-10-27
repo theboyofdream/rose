@@ -18,8 +18,8 @@ use crate::tf;
 pub fn usage_error(action: &str) -> Error {
     Error::new(Code::InvalidSpec, tf!(Key::PickNeedsSpec, action = action))
         .detail(crate::intl::t(Key::PickNeedsTty))
-        .help(crate::intl::t(Key::PickPassTarget))
-        .help(crate::intl::t(Key::PickBare))
+        .help(tf!(Key::PickPassTarget, action = action))
+        .help(tf!(Key::PickBare, action = action))
 }
 
 /// Full flow: runtime menu, then version filter + confirm.
@@ -30,6 +30,34 @@ pub fn pick_target(action: &str) -> Result<crate::runtimes::spec::TargetSpec> {
     let runtime = pick_runtime()?;
     let spec = pick_version(runtime)?;
     Ok(spec::TargetSpec { runtime, spec, bare_runtime: false })
+}
+
+/// Installed-only flow for `rose uninstall`: runtime menu, then a numbered
+/// list of installed versions (no remote index). Returns an exact version.
+pub fn pick_installed_target(action: &str) -> Result<crate::runtimes::spec::TargetSpec> {
+    if !std::io::stdin().is_terminal() {
+        return Err(usage_error(action));
+    }
+    if !any_installed()? {
+        return Err(Error::new(Code::NotInstalled, crate::intl::t(Key::PickNothingInstalled))
+            .help(crate::intl::t(Key::PickNothingInstalledHelp)));
+    }
+    let runtime = pick_installed_runtime()?;
+    let version = pick_installed_version(runtime, action)?;
+    Ok(spec::TargetSpec {
+        runtime,
+        spec: spec::Spec::Patch(version),
+        bare_runtime: false,
+    })
+}
+
+fn any_installed() -> Result<bool> {
+    for rt in Runtime::ALL {
+        if !runtimes::installed(rt)?.is_empty() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn read_line(prompt: &str) -> Result<String> {
@@ -94,6 +122,72 @@ fn parse_choice(ans: &str) -> Option<Runtime> {
     Runtime::parse(ans)
 }
 
+/// Reuses the runtime menu, but a runtime with nothing installed loops back
+/// instead of moving on to an empty version list.
+fn pick_installed_runtime() -> Result<Runtime> {
+    loop {
+        let rt = pick_runtime()?;
+        if !runtimes::installed(rt)?.is_empty() {
+            return Ok(rt);
+        }
+        println!("{}", tf!(Key::SelNoneInstalled, rt = rt.as_str()));
+    }
+}
+
+/// Numbered installed-version list; blank picks the newest.
+fn pick_installed_version(rt: Runtime, action: &str) -> Result<String> {
+    let installed = runtimes::installed(rt)?;
+    let cfg = config::Config::load();
+    let default = cfg.default_version(rt.as_str());
+    println!(
+        "{}",
+        tf!(Key::PickInstalledTitle, rt = rt.as_str(), action = action)
+    );
+    for (i, v) in installed.iter().enumerate() {
+        let mark = if default.map(String::as_str) == Some(v.as_str()) {
+            " *"
+        } else {
+            ""
+        };
+        println!("  [{}] v{v}{mark}", i + 1);
+    }
+    let fallback = installed[0].clone();
+    loop {
+        let ans = read_line(&tf!(
+            Key::PickInstalledPrompt,
+            max = installed.len(),
+            default = fallback
+        ))?;
+        match parse_version_choice(&ans, &installed) {
+            Some(v) => return Ok(v),
+            None => println!(
+                "{}",
+                tf!(
+                    Key::PickInstalledBad,
+                    max = installed.len(),
+                    versions = installed.join(", ")
+                )
+            ),
+        }
+    }
+}
+
+/// Maps a picker answer to an installed version: blank = newest (first),
+/// `1..=N` = menu index, otherwise an exact version (leading `v` optional).
+fn parse_version_choice(ans: &str, installed: &[String]) -> Option<String> {
+    let ans = ans.trim();
+    if ans.is_empty() {
+        return installed.first().cloned();
+    }
+    if let Ok(n) = ans.parse::<usize>() {
+        if let Some(v) = n.checked_sub(1).and_then(|i| installed.get(i)) {
+            return Some(v.clone());
+        }
+    }
+    let t = ans.trim_start_matches('v');
+    installed.iter().find(|v| v.as_str() == t).cloned()
+}
+
 fn pick_version(rt: Runtime) -> Result<spec::Spec> {
     loop {
         let filter = read_line(&tf!(Key::PickVersionPrompt, rt = rt.as_str()))?;
@@ -149,5 +243,17 @@ mod tests {
         assert_eq!(parse_choice("bun"), Some(Runtime::Bun));
         assert_eq!(parse_choice("BUN"), Some(Runtime::Bun));
         assert_eq!(parse_choice("nope"), None);
+    }
+
+    #[test]
+    fn version_choice_is_index_or_exact() {
+        let installed = vec!["20.20.2".to_string(), "20.20.1".to_string()];
+        assert_eq!(parse_version_choice("", &installed).as_deref(), Some("20.20.2"));
+        assert_eq!(parse_version_choice("2", &installed).as_deref(), Some("20.20.1"));
+        assert_eq!(parse_version_choice("20.20.1", &installed).as_deref(), Some("20.20.1"));
+        assert_eq!(parse_version_choice("v20.20.1", &installed).as_deref(), Some("20.20.1"));
+        assert_eq!(parse_version_choice("0", &installed), None);
+        assert_eq!(parse_version_choice("9", &installed), None);
+        assert_eq!(parse_version_choice("20", &installed), None);
     }
 }
