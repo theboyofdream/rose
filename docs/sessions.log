@@ -1,0 +1,100 @@
+2026-10-27 17:57
+Architecture plan for rnvm
+
+Discussed and documented in docs/ARCHITECTURE.md:
+- Goal: node/bun/deno version manager. Volta's internals (shims + exec-time
+  resolution = true auto-switching, no shell hooks), nvm's CLI DX.
+- Anti-Volta rules (pnpm breakage avoidance): passthrough shims only for a fixed
+  runtime tool set (node/npm/npx/bun/bunx/deno); never wrap package managers,
+  never intercept `npm i -g`, never fetch package managers on demand. Corepack's
+  `packageManager` field stays the delivery mechanism for pnpm/yarn versions.
+- Zero new project config: read .nvmrc / .node-version / .bun-version /
+  .deno-version / .tool-versions / package.json (volta.node read-compat,
+  engines.node advisory unless engine-strict). Only write via `rnvm pin` with an
+  explicit diff + y/N consent; `rnvm unpin` reverts what pin wrote.
+- `rnvm use` = switch global default (nvm semantics). Projects auto-switch via
+  shims regardless.
+- Binary answers to both `rnvm` and `nvm` (hardlink alias; hard-fail if a
+  foreign nvm owns the name).
+- Collisions/environment problems = hard errors with IDs (RNVM-E1xxx setup/PATH,
+  E2xxx resolution, E3xxx network, E4xxx store/fs), rustc-style rendering with
+  remediation steps. No silent fallbacks in shims.
+- Rust single binary; ratatui+crossterm TUI in its own crate (pickers, pin
+  consent diff, doctor, `rnvm ui` dashboard) never linked into the shim build;
+  plain text remains default in pipes/CI.
+- Milestones: M0 store&CLI -> M1 shims/auto-switch -> M2 bun&deno -> M3 pin ->
+  M4 Windows hardening -> M5 DX&TUI dashboard -> M6 interop/migration.
+
+2026-10-27 17:57
+M0 started: workspace scaffolding
+
+- Initialized git repo (no commit yet — commits wait for user verification per
+  AGENTS.md).
+- Plan for this feature: cargo workspace + crate skeletons, rnvm-errors error
+  taxonomy, rnvm-cli skeleton (clap) with nvm alias behavior.
+
+2026-10-27 18:10
+Feature 1 implemented: workspace + error taxonomy + CLI skeleton
+
+Created:
+- Cargo.toml workspace (resolver 2, thin LTO release profile) + .gitignore.
+- crates/rnvm-errors: error taxonomy per ARCHITECTURE §6.3 — `Code` enum with
+  stable IDs (RNVM-E1002 path collision, E1003 foreign nvm, E3999 network,
+  E4999 store placeholders), Category namespaces (E1/E2/E3/E4), rustc-style
+  `Display` rendering (error[..]: title, │ detail block, numbered help steps),
+  `Result` alias. 3 unit tests green.
+- crates/rnvm-cli: clap skeleton with every planned subcommand (install, use,
+  default, pin, unpin, ls, ls-remote, current, which, run, exec, uninstall,
+  alias, unalias, cache, setup, doctor, ui); all stubs fail loudly in the §6.3
+  format; `invoked_as()` detects argv[0] so the binary prints `nvm …` when run
+  as nvm.exe. Smoke-tested both names.
+
+Learnings (environment):
+- Machine lacks MSVC linker (no VS Build Tools) → rustc msvc target unusable.
+- Installed rustup toolchain stable-x86_64-pc-windows-gnu + scoop mingw
+  (16.2.0) — user-level, no admin. Build command used locally:
+  `cargo +stable-x86_64-pc-windows-gnu build` (rustup's bundled self-contained
+  dlltool needs `as` on PATH → scoop mingw bin provides it).
+- Decision deferred to user: pin toolchain in rust-toolchain.toml, or install
+  VS Build Tools for msvc. Nothing committed yet.
+
+Status: builds + tests green; awaiting user verification before commit.
+
+2026-10-27 18:35
+Renamed project to rose + flattened to single crate
+
+User decisions:
+- Product name: `rose` (was rnvm). Version 0.0.1.
+- Reconfirmed: rose is a SINGLE executable, not a package — shims/aliases are
+  hardlinks/copies of rose.exe, no npm package, no runtime deps, no install
+  scripts.
+- Source layout: single Cargo crate (not a multi-crate workspace) with src/
+  modules as compile-time boundaries.
+
+Implementation:
+- Flattened: removed crates/* workspace; now root Cargo.toml (name `rose`,
+  version 0.0.1) + src/main.rs + src/errors.rs.
+- Renamed across docs and code: rnvm→rose, RNVM_HOME→ROSE_HOME, RNVM_DEBUG→
+  ROSE_DEBUG, RNVM_NONINTERACTIVE→ROSE_NONINTERACTIVE, RNVM-E→ROSE-E error IDs.
+- ARCHITECTURE.md §8 rewritten for the single-crate layout (tui.rs behind a
+  `tui` feature, not in shim build target).
+- Silenced intentional dead-code in errors.rs (taxonomy API built ahead of its
+  consumers: Category/code()/id()/Result used by M0 distro + M1 doctor).
+
+Verified: build clean (no warnings), 4 tests green, `rose --version` →
+rose 0.0.1, `nvm.exe` alias prints `nvm current` and `rose --help` references,
+errors render as ROSE-E4999.
+
+Still uncommitted: feature 1 (scaffold) + this rename/flatten — one combined
+commit suggested: `feat: scaffold rose 0.0.1 single-executable CLI skeleton`.
+
+2026-10-27 18:50
+Committed: rose 0.0.1 scaffold
+
+User verified and approved commit. Root commit eda1ca4 on main:
+`feat: scaffold rose 0.0.1 single-executable CLI skeleton`
+8 files (Cargo.toml, Cargo.lock, .gitignore, AGENTS.md, src/main.rs,
+src/errors.rs, docs/ARCHITECTURE.md, docs/sessions.log).
+
+Next up (M0): distro trait + nodejs.org backend — `ls-remote`, `install`,
+`uninstall`, `cache` become real.
