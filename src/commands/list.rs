@@ -1,4 +1,4 @@
-//! `rose ls` - installed versions, grouped by runtime, `*` marks the default.
+//! `rose list` - installed versions, grouped by runtime, `*` marks the default.
 
 use crate::common::config;
 use crate::common::errors::Result;

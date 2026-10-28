@@ -1,46 +1,54 @@
 # Usage
 
-Command reference for rose 0.0.1. `rose --help` lists the commands;
-`rose <command> --help` shows that command's arguments. Build and status notes
+Command reference for rose 0.0.1. `rose help` lists the commands;
+`rose help <command>` shows that command's arguments. Build and status notes
 are in [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Command map
 
-| command            | variations                              |
-| ------------------ | --------------------------------------- |
-| `install`          | picker, `<target>`, `<target>...`       |
-| `use` / `default`  | picker, `<target>`                      |
-| `uninstall`        | picker, `<target>...`                   |
-| `ls`               | none                                    |
-| `ls-remote`        | none, `[filter]`                        |
-| `current`          | none                                    |
-| `which`            | `<tool>`                                |
-| `run`              | `<target> [args...]`                    |
-| `exec`             | `<target> [--] <command> [args...]`     |
-| `alias`            | none, `<name>`, `<name> <spec>`         |
-| `unalias`          | `<name>`                                |
-| `cache`            | `dir`, `clean`                          |
-| `setup`            | `[--force]`                             |
-| `pin`              | `[specs...] [--to FILE] [--yes]`        |
-| `unpin`            | `<target>`                              |
-| `doctor`           | none                                    |
-| `ui`               | none                                    |
+| command           | alias         | variations                          |
+| ----------------- | ------------- | ----------------------------------- |
+| `install`         | `i`           | picker, `<target>`, `<target>...`   |
+| `use` / `default` | -             | picker, `<target>`                  |
+| `uninstall`       | `rm`, `un`    | picker, `<target>...`               |
+| `list`            | `ls`          | -                                   |
+| `list-remote`     | `ls-remote`   | -, `[filter]`                       |
+| `current`         | -             | -                                   |
+| `which`           | -             | `<tool>`                            |
+| `run`             | -             | `<target> [args...]`                |
+| `exec`            | -             | `<target> [--] <command> [args...]` |
+| `alias`           | -             | -, `<name>`, `<name> <spec>`        |
+| `unalias`         | -             | `<name>`                            |
+| `cache`           | -             | `dir`, `clean`                      |
+| `setup`           | -             | `[--force]`                         |
+| `pin`             | -             | `[specs...] [--to FILE] [--yes]`    |
+| `unpin`           | -             | `[targets...] [--to FILE] [--yes]`  |
+| `doctor`          | -             | -                                   |
+| `ui`              | -             | -                                   |
+| `help`            | -             | -, `[command]`                      |
+| `version`         | -             | -                                   |
+| `lang`            | -             | -, `<LOCALE>`                       |
+| `dry-run`         | -             | `<command> [args...]`               |
 
-Global options: `--lang <LOCALE>`, `-n`/`--dry-run`, `-h`/`--help`,
-`-V`/`--version`. Every implemented state-changing command accepts
-`--dry-run`; see [Dry run](#dry-run).
+Aliases are printed by `rose help`. Global flags: `-v`/`--version`,
+`--lang <LOCALE>`, and `-n`/`--dry-run`. Every implemented state-changing
+command accepts `--dry-run`; see [Dry run](#dry-run). `pin`/`unpin` accept
+`node`, `bun`, `deno`, `pnpm`, `yarn`, and `npm`.
 
-The last five commands (`setup`, `pin`, `unpin`, `doctor`, `ui`) parse but
-print "not implemented yet" (exit 1).
+These commands (`setup`, `doctor`, `ui`) parse but print "not implemented yet"
+(exit 1).
 
 ## Dry run
 
 ```sh
 rose --dry-run install node@20       # -n also works
 rose install node@20 --dry-run       # so does the trailing form
+rose dry-run install node@20         # subcommand form
 rose use 20 -n
 rose uninstall node@20 -n
 rose alias lts 20 -n
+rose pin node@20 -n
+rose unpin node -n
 rose cache clean -n
 ```
 
@@ -72,9 +80,19 @@ PLAN (dry run - nothing changed)
     remove   ~/.rose/cache/node-index.json  (1 item, 1.2 MiB)
 ```
 
+```text
+PLAN (dry run - nothing changed)
+  pin node@20
+    version  20.19.0
+rose will modify:
+  .nvmrc
+    .nvmrc  (new) 20.19.0
+    write    .nvmrc
+```
+
 Rules:
 
-- Supported: `install`, `uninstall`, `use`, `default`,
+- Supported: `install`, `uninstall`, `use`, `default`, `pin`, `unpin`,
   `alias <name> <spec>`, `unalias`, and `cache clean`.
 - Nothing is written: no downloads, no unpack, no `config.toml` change, and no
   index cache file. A cold index is fetched into memory only; a stale cache is
@@ -86,7 +104,7 @@ Rules:
 - `run` and `exec` reject the flag (`ROSE-E2002`, exit 2); there is no preview
   for spawning a child. Put global flags before the subcommand when child
   arguments are involved.
-- Read-only commands (`ls`, `ls-remote`, `current`, `which`, `cache dir`,
+- Read-only commands (`list`, `list-remote`, `current`, `which`, `cache dir`,
   `doctor`, alias listing/showing) ignore the flag and run normally.
 - Plan lines go to stdout; errors stay on stderr.
 
@@ -191,18 +209,18 @@ rose uninstall node@20 bun@1.2    # batch
   installed release.
 - Failures continue the batch; exit code 1 when any target failed.
 - Windows in-use files are retried 3 times, then `ROSE-E4002`.
-- The default is not cleared: `ls` and `current` will flag it as missing.
+- The default is not cleared: `list` and `current` will flag it as missing.
 
-## ls / current / which
+## list / current / which
 
 ```sh
-rose ls                # node:  v20.19.0 *  v18.20.4
+rose list              # node:  v20.19.0 *  v18.20.4
 rose current           # defaults per runtime + installed state
 rose which node        # absolute path for the default node
 rose which npm
 ```
 
-`ls`:
+`list`:
 
 - One line per runtime, newest first; `*` marks the configured default.
 - A configured but removed default shows `(default vX not installed)`.
@@ -220,18 +238,18 @@ rose which npm
   not installed.
 - Unknown tools fail with `ROSE-E2000`.
 
-## ls-remote
+## list-remote
 
 ```sh
-rose ls-remote              # full node index
-rose ls-remote 20           # node 20.x
-rose ls-remote 20.11        # node 20.11.x
-rose ls-remote v20.11.1     # one node release
-rose ls-remote lts          # accepted; prints the full index for now
-rose ls-remote lts/iron     # one node LTS line
-rose ls-remote bun          # full bun index
-rose ls-remote bun@1.2      # bun 1.2.x
-rose ls-remote deno@2       # deno 2.x
+rose list-remote              # full node index
+rose list-remote 20           # node 20.x
+rose list-remote 20.11        # node 20.11.x
+rose list-remote v20.11.1     # one node release
+rose list-remote lts          # accepted; prints the full index for now
+rose list-remote lts/iron     # one node LTS line
+rose list-remote bun          # full bun index
+rose list-remote bun@1.2      # bun 1.2.x
+rose list-remote deno@2       # deno 2.x
 ```
 
 - Output is `v<version> (lts/<name>)   <date>`, newest first.
@@ -302,17 +320,54 @@ rose cache clean    # remove downloaded archives, tmp staging, index caches
 ## Language
 
 ```sh
-rose --lang en-IN        # save and exit
-rose --lang en-IN ls     # save, then run ls
-rose ls --lang=en-US     # same; the canonical tag (en-IN) is saved
+rose lang                # print the saved language
+rose lang en-IN          # save and exit
+rose --lang en-IN list   # flag form: save, then run list
+rose list --lang=en-US   # same; the canonical tag (en-IN) is saved
 ```
 
 - The tag is saved in `config.toml`; there are no language environment
   variables.
 - Invalid tags fail with `ROSE-E1004` (exit 2) and leave the saved value
   untouched.
-- `--help` renders in the given tag but does not save it.
+- `rose --lang <tag> help` renders in the given tag but does not save it.
 - Only `en-IN` ships today.
+
+## pin / unpin
+
+```sh
+rose pin node@20.11.1          # package.json engines.node
+rose pin bun@1.2               # .bun-version
+rose pin deno@2                # .deno-version
+rose pin pnpm@9.15.4           # package.json packageManager
+rose pin node@20 pnpm@9        # several specs in one transaction
+rose pin node@20 --to .nvmrc   # force a destination file
+rose pin node@20 --yes         # skip the consent prompt
+rose pin node@20 --dry-run     # print the diff, write nothing
+rose unpin node                # remove what pin wrote
+rose unpin pnpm
+rose unpin node --to .nvmrc    # disambiguate when several files declare it
+```
+
+- Specs: `node@<spec>`, `bun@<spec>`, `deno@<spec>`, and
+  `pnpm@<version>`, `yarn@<version>`, `npm@<version>`.
+- Only one of pnpm/yarn/npm can be pinned at a time: `packageManager` holds
+  one value.
+- Runtime specs resolve to an exact version; package-manager versions are
+  written as given.
+- Pin updates the project's existing selection file first:
+  - node: `.nvmrc` > `.node-version` > `.tool-versions` >
+    `package.json:engines.node`
+  - bun: `.bun-version` > `.tool-versions` (bun entry)
+  - deno: `.deno-version` > `.tool-versions` (deno entry)
+  - pnpm/yarn/npm: `package.json:packageManager`
+- With no selection file, node uses `package.json` when present, else creates
+  `.nvmrc`; bun/deno create `.bun-version`/`.deno-version`.
+- It prints the exact diff and asks before writing. `--yes` skips the prompt;
+  declining writes nothing; a non-terminal without `--yes` is an error.
+- JSON edits preserve formatting and key order; writes are atomic.
+- `unpin <target>` removes only exact version pins. If several files declare
+  the target, pass `--to FILE`; non-exact values are left alone.
 
 ## Stubs
 
@@ -320,8 +375,6 @@ rose ls --lang=en-US     # same; the canonical tag (en-IN) is saved
 rose setup [--force]              # shims + PATH (M1)
 rose doctor                       # environment diagnostics (M1/M4)
 rose ui                           # TUI dashboard (M5)
-rose pin [specs...] [--to FILE] [--yes]   # project pinning (M3)
-rose unpin <target>               # undo pinning (M3)
 ```
 
 Each prints `rose <cmd> is not implemented yet` and exits 1. Flags parse but
@@ -356,9 +409,9 @@ No language environment variables exist.
 
 ## Known gaps
 
-- `setup`, `pin`, `unpin`, `doctor`, and `ui` are stubs.
+- `setup`, `doctor`, and `ui` are stubs.
 - Aliases are stored but not expanded by target specs.
-- `ls-remote lts`, `lts/*`, and `latest` print the whole index; only
+- `list-remote lts`, `lts/*`, and `latest` print the whole index; only
   `lts/<name>` filters by line.
 
 ## Exit codes
@@ -378,7 +431,7 @@ error[ROSE-E2000]: `banana` is not a valid version spec
   |  accepted: 20 | 20.11 | 20.11.1 | v20.11.1 | lts | lts/<name> | latest | node
   |
   help:
-    1. run `rose ls-remote` to see available versions
+    1. run `rose list-remote` to see available versions
 ```
 
 Common IDs: `ROSE-E1004` language, `ROSE-E2000` bad spec, `ROSE-E2001` no

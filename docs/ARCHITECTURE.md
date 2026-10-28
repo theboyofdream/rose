@@ -3,7 +3,7 @@
 A JavaScript-runtime version manager - **Node, Bun, and Deno** - that combines
 **Volta's runtime architecture** (shims + exec-time resolution -> true automatic
 per-project switching, no shell hooks) with **nvm's command-line DX**
-(`rose install 20`, `rose ls`, `rose use`, ...).
+(`rose install 20`, `rose list`, `rose use`, ...).
 
 The binary answers to **both `rose` and `nvm`** - same tool, same commands
 (section 5.1). Existing nvm muscle memory works as-is.
@@ -243,19 +243,25 @@ rose pin [node@<spec>] [bun@<spec>] [deno@<spec>] [pnpm@<spec>]...
                            # write the version into the project's own config,
                            # with explicit consent - section 6.1
 rose default <spec>        # synonym of `use` (explicit intent, scriptable, --yes)
-rose ls                    # installed, grouped by runtime (marks: default *, project ->)
-rose ls-remote [runtime@spec]
+rose list                  # installed, grouped by runtime (marks: default *, project ->)
+                           # alias: rose ls
+rose list-remote [runtime@spec]  # alias: rose ls-remote
 rose current               # what a shim would resolve to right now (all runtimes)
 rose which <tool>          # absolute path that would be executed
 rose run <spec> [args]     # run node of a given version ad hoc
 rose exec <spec> -- <cmd>  # run any command with that version's bin on PATH
 rose uninstall [spec]... # bare = picker of installed versions
+                           # aliases: rose rm, rose un
                            # several specs = batch; same continue-on-error rules
 rose alias [name] [spec] / rose unalias <name>
 rose cache dir|clean
 rose setup                 # install/refresh shims + PATH (idempotent, prints diff)
 rose doctor                # PATH order, shim integrity, corepack conflicts, mirrors
 rose ui                    # full-screen TUI dashboard (opt-in) - section 6.4
+rose help [command]        # command reference
+rose version               # same as -v/--version
+rose lang [LOCALE]         # show or save the interface language
+rose dry-run <cmd>...      # same as --dry-run
 ```
 
 Interactive pickers: `rose use` / `rose install` / `rose uninstall` / `rose pin`
@@ -294,36 +300,38 @@ Flow:
 1. **Resolve destination.**
    - *Node spec:* if the project already has a selection file, update **that** file
      (`.nvmrc` > `.node-version` > `.tool-versions` > `package.json:engines.node`).
-     If none exists, default destination is `package.json -> engines.node` (exact
-     version string); `--to <file>` overrides.
-   - *Bun spec:* update the project's `.bun-version` if present, else create it
-     (`--to .tool-versions` writes a `bun <v>` entry instead).
-   - *Deno spec:* update the project's `.deno-version` if present, else create it
-     (`--to .tool-versions` writes a `deno <v>` entry instead).
+     If none exists, use `package.json -> engines.node` (exact version string) when
+     the project has a `package.json`, else create `.nvmrc`; `--to <file>` overrides.
+   - *Bun spec:* update `.bun-version` if present, else an existing `bun` line in
+     `.tool-versions`, else create `.bun-version` (`--to .tool-versions` forces it).
+   - *Deno spec:* update `.deno-version` if present, else an existing `deno` line in
+     `.tool-versions`, else create `.deno-version` (`--to .tool-versions` forces it).
    - *Package-manager spec:* `package.json -> "packageManager"` - the **corepack
      standard field**. This is deliberately *not* a volta-style mechanism: corepack
      and pnpm already honor this field natively, so pinning pnpm@9 records intent
      and corepack delivers it. rose never shims, fetches, or launches the package
-     manager itself. If corepack isn't enabled, `pin` says so and `doctor` reminds.
+     manager itself. `pnpm`, `yarn`, and `npm` are accepted; enabling corepack
+     remains the user's job (`corepack enable`). Only one package manager can be
+     pinned at a time - `packageManager` holds a single value.
 2. **Show the diff and ask.** Nothing is written before this step completes:
 
    ```
    rose will modify:
      package.json
-       "engines": { "node": ">=18" }  ->  "engines": { "node": "20.11.1" }
+       engines.node  >=18 -> 20.11.1
    Continue? [y/N]
    ```
 
    `--yes` skips the prompt for non-interactive/CI use (still prints the diff).
    Declining (or `n`/EOF) -> **no write, clean exit**, message: "Nothing changed."
+   A non-TTY without `--yes` is an error, never a silent decline.
 3. **Write safely.** JSON edits preserve existing formatting/key order (format-preserving
    JSON edit, not re-serialize); rc files are line-rewritten. Atomic write via
-   temp-file + rename. Never adds a `volta:` or `rose:` section, never adds comments
-   or new keys beyond the standard field being pinned.
-4. **`rose unpin <node|pnpm>`** removes only what pin wrote: an exact-match
-   `engines.node`/`packageManager` value is removed or reverted to the previous
-   value shown at pin time if we can't be sure it's ours. Ambiguous cases ask
-   before deleting - same consent rule as pin.
+   temp-file + rename. Never adds a `volta:`/`rose:` section, comments, or
+   non-standard keys.
+4. **`rose unpin <runtime|package-manager>`** removes only exact version pins; a
+   semver range is refused. When several files declare the target, `--to <file>`
+   picks one. Non-exact values are left alone - same consent rule as pin.
 
 This keeps the spirit of "no extra config": pin writes only fields the ecosystem
 already standardizes on (`.nvmrc`/`.bun-version`/`.deno-version` content,
@@ -493,7 +501,7 @@ All user-facing text lives in `src/intl/` (currently `en-IN`). The language is
 a saved setting, not an environment variable: `rose --lang <tag>` validates the
 tag and writes `language` in `config.toml`; startup reads that key and falls
 back to `en-IN`. Clap help strings also come from the catalog, so `rose
---lang <tag> --help` renders before clap parses (help does not save the tag).
+--lang <tag> help` renders before clap parses (help does not save the tag).
 
 ---
 
@@ -532,10 +540,10 @@ CI must include end-to-end tests reproducing every documented Volta/pnpm failure
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| **M0 - store & CLI** | `install/ls/ls-remote/which/run/exec/uninstall`, distro **trait** + node backend (fetch + checksum + atomic unpack), config.toml, mirrors/proxy, error taxonomy (section 6.3) | Full nvm feature set for node via explicit versions; no shims yet; collision errors implemented |
+| **M0 - store & CLI** | `install/list/list-remote/which/run/exec/uninstall`, distro **trait** + node backend (fetch + checksum + atomic unpack), config.toml, mirrors/proxy, error taxonomy (section 6.3) | Full nvm feature set for node via explicit versions; no shims yet; collision errors implemented |
 | **M1 - the core feature** | Shims (`node/npm/npx`), resolver (section 5.2), `rose setup` + `nvm` alias, `use`/`default`, `current`, `doctor`, inline ratatui **version picker** + install progress | cd into a project -> right version runs, in every shell, on Win/Linux/macOS |
 | **M2 - bun & deno** | bun/deno distro backends, `bun`/`bunx`/`deno` shims, `.bun-version`/`.deno-version`/`.tool-versions` parsing, runtime-qualified CLI (`bun@`, `deno@`) | Same auto-switch guarantees for all three runtimes; suite-runtimes green |
-| **M3 - pin** | `rose pin/unpin` (section 6.1): destination detection, consent prompt + diff, format-preserving writes, `packageManager` support, **ratatui pin-consent screen** (section 6.4) | Pin/unpin flows tested incl. declined/CI paths |
+| **M3 - pin** | `rose pin/unpin` (section 6.1): destination detection, text-mode consent prompt + diff, format-preserving writes, `packageManager` support; ratatui consent screen later (section 6.4) | Pin/unpin flows tested incl. declined/CI paths |
 | **M4 - Windows hardening** | section 7 checklist, `.cmd` stubs, in-use retry, installers | Zero admin steps; CI green on cmd/pwsh/git-bash |
 | **M5 - DX & polish** | aliases, lts identifiers, `rose env` opt-in hooks, debug tracing, **`rose ui` dashboard, doctor TUI, migration wizard** (section 6.4), docs | nvm users can switch with a 1-page mapping doc; all TUI flows have textual equivalents |
 | **M6 - interop** | `rose migrate-from nvm/volta/fnm` (imports existing version dirs), volta.node read-compat, package manager (brew/winget/scoop) | Drop-in migration without re-downloading |
@@ -547,9 +555,9 @@ CI must include end-to-end tests reproducing every documented Volta/pnpm failure
 - **Auto-install default:** fail-closed (recommended) vs auto-fetch. Recommend
   fail-closed + `auto_install = true` opt-in, because silent network fetches on a
   shell `node -v` is the kind of hidden behavior that erodes trust.
-- **Default pin destination** when a project has no existing selection file:
-  `package.json -> engines.node` (recommended - single-file projects, ecosystem-wide)
-  vs `.nvmrc`. `--to` always wins either way; final call in M2.
+- **Default pin destination** (decided): with no existing selection file, use
+  `package.json -> engines.node` when `package.json` exists, else create `.nvmrc`.
+  `--to` always wins.
 - **Shim-set growth policy:** the fixed set is `node/npm/npx/bun/bunx/deno`.
   Adding any new shim name requires a runtime-level justification (a new *runtime*,
   never a package manager or global package) - this rule is what keeps us out of
@@ -557,9 +565,8 @@ CI must include end-to-end tests reproducing every documented Volta/pnpm failure
 - **`nvm` alias:** on by default (user expectation: both names belong to us), but
   `setup` first detects a foreign `nvm`/`nvm-windows` and hard-fails with
   remediation rather than shadowing it (section 6.3).
-- **Bun/deno pin destination** when a project has no existing file: create
-  `.bun-version`/`.deno-version` (recommended - matches what suite-runtimes reads)
-  vs. writing into `.tool-versions`. `--to` always wins; final call in M2.
+- **Bun/deno pin destination** (decided): create `.bun-version`/`.deno-version`
+  when no file exists; `--to .tool-versions` writes there instead.
 - **TUI scope in v1:** inline widgets only - picker, pin consent, install
   progress, doctor summary (recommended; these are decisions the user is already
   making at the prompt) - with the `rose ui` alt-screen dashboard landing in M5.

@@ -7,8 +7,11 @@ executable. Volta-style runtime architecture with nvm-style commands.
 
 - One executable for node, bun, and deno - no install scripts, no runtime
   dependencies, no shell hooks.
-- nvm-style commands: `install`, `use`, `ls`, `ls-remote`, `current`, `which`,
-  `run`, `exec`, `alias`.
+- nvm-style commands: `install`/`i`, `use`, `uninstall`/`rm`/`un`,
+  `list`/`ls`, `list-remote`/`ls-remote`, `current`, `which`, `run`, `exec`,
+  `alias`.
+- Project pinning: `pin`/`unpin` write the selected version into the project's
+  own config with a diff and explicit consent.
 - Batch targets: `rose install node@20 bun@1.2`; a failure does not stop the
   rest.
 - `--dry-run` previews installs, removals, config writes, and cache cleanup
@@ -26,8 +29,10 @@ rose install deno
 rose install node@20 bun@1.2   # several targets at once
 rose --dry-run install node@24  # preview: no download, no writes
 rose use 20                 # set the global node default
-rose ls                     # installed versions
-rose ls-remote 20           # available versions
+rose pin node@20.11.1       # write it into the project, after a diff
+rose unpin node             # remove what pin wrote
+rose list                   # installed versions
+rose list-remote 20         # available versions
 rose run node --version
 rose exec 20 -- node -v
 ```

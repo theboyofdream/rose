@@ -7,13 +7,14 @@ pub fn text(key: Key) -> &'static str {
         // intl
         Key::LangUnknown => "unsupported language `{lang}` (supported: {supported})",
         Key::LangSet => "interface language set to {lang}",
+        Key::LangCurrent => "interface language: {lang}",
 
         // cli
         Key::CliAbout => {
             "JS runtime version manager (node/bun/deno) - volta-style auto-switching, nvm-style CLI"
         }
         Key::CliLang => {
-            "Interface language (e.g. `en-IN`); saved for future runs by `rose --lang <LOCALE>`"
+            "Interface language (e.g. `en-IN`); saved for future runs by `rose lang <LOCALE>` or `--lang`"
         }
         Key::CliDryRun => {
             "Print the plan (versions, URLs, paths, config changes) without changing anything"
@@ -32,7 +33,7 @@ pub fn text(key: Key) -> &'static str {
         Key::ArgPinTo => "Force a destination file (e.g. `.nvmrc`)",
         Key::ArgPinYes => "Skip the consent prompt (non-interactive; diff is still printed)",
         Key::CmdUnpin => "Remove what `rose pin` wrote",
-        Key::ArgUnpinTarget => "What to unpin: node | bun | deno | pnpm",
+        Key::ArgUnpinTarget => "What to unpin: node | bun | deno | pnpm | yarn | npm",
         Key::CmdLs => "Installed versions, grouped by runtime",
         Key::CmdLsRemote => "Versions available on the remote index",
         Key::ArgLsRemoteSpec => "Optional target filter (e.g. `20`, `bun`, `bun@1.2`, `lts/iron`)",
@@ -62,6 +63,11 @@ pub fn text(key: Key) -> &'static str {
         Key::ArgSetupForce => "Proceed despite collisions (collision still reprinted via doctor)",
         Key::CmdDoctor => "Environment diagnostics (PATH order, shim integrity, corepack conflicts)",
         Key::CmdUi => "Full-screen TUI dashboard (opt-in)",
+        Key::CmdVersion => "Print the version and exit",
+        Key::CmdLang => "Show the saved interface language, or save a new one",
+        Key::ArgLangLocale => "Locale to save, e.g. `en-IN`; omitted = show the current one",
+        Key::CmdDryRun => "Run a command in dry-run mode (same as `--dry-run`)",
+        Key::ArgDryRunArgs => "Command and arguments, e.g. `install node@20`",
 
         // errors
         Key::ErrLabel => "error",
@@ -110,7 +116,7 @@ pub fn text(key: Key) -> &'static str {
         Key::RtNoLts => "`{rt}` has no LTS lines",
         Key::RtNoLtsHelp => "use a version spec, e.g. `rose install <rt>@<major>`",
         Key::RtNoMatch => "no {rt} version matches the spec",
-        Key::RtNoMatchHelp => "run `rose ls-remote` to see available versions",
+        Key::RtNoMatchHelp => "run `rose list-remote` to see available versions",
         Key::RtAlready => "{rt} v{version} is already installed",
         Key::RtUsingCached => "  using cached archive {path}",
         Key::RtBadLayout => "unexpected archive layout",
@@ -124,7 +130,7 @@ pub fn text(key: Key) -> &'static str {
         Key::RtInUseHelp1 => "close terminals/editors running this version, then retry",
         Key::RtInUseHelp2 => "check Task Manager for lingering processes",
         Key::RtNotInstalled => "{rt} v{version} is not installed",
-        Key::RtNotInstalledHelp => "run `rose ls` to see installed versions",
+        Key::RtNotInstalledHelp => "run `rose list` to see installed versions",
 
         // runtimes/spec
         Key::SpecPm => "`{name}` is a package manager, not a runtime",
@@ -138,7 +144,7 @@ pub fn text(key: Key) -> &'static str {
         Key::SpecInvalidDetail => {
             "accepted: 20 | 20.11 | 20.11.1 | v20.11.1 | lts | lts/<name> | latest | node"
         }
-        Key::SpecInvalidHelp => "run `rose ls-remote` to see available versions",
+        Key::SpecInvalidHelp => "run `rose list-remote` to see available versions",
 
         // runtimes/selection
         Key::SelNoneInstalled => "no {rt} versions installed",
@@ -185,14 +191,75 @@ pub fn text(key: Key) -> &'static str {
         Key::ExecExample => "example: `rose exec 20 -- node -v`",
         Key::ExecPath => "cannot build PATH for exec",
 
-        // commands/ls
+        // commands/list
         Key::LsDefaultMissing => "(default v{version} not installed)",
         Key::LsEmpty => "(nothing installed - try: rose install lts)",
 
-        // commands/ls_remote
+        // commands/list_remote
         Key::RemoteLts => " (lts/{name})",
         Key::RemoteNoMatch => "no remote versions match the filter",
-        Key::RemoteNoMatchHelp => "run `rose ls-remote` without a filter",
+        Key::RemoteNoMatchHelp => "run `rose list-remote` without a filter",
+
+        // commands/pin
+        Key::PinWillModify => "rose will modify:",
+        Key::PinFieldChange => "    {field}  {old} -> {new}",
+        Key::PinFieldNew => "    {field}  (new) {new}",
+        Key::PinFieldRemove => "    {field}  {old} -> (removed)",
+        Key::PinNothing => "Nothing changed.",
+        Key::PinConfirm => "Continue? [y/N]: ",
+        Key::PinNeedsYes => "`rose pin`/`rose unpin` need confirmation but stdin is not a terminal",
+        Key::PinNeedsYesHelp => "re-run with `--yes` to apply the change non-interactively",
+        Key::PinNeedsSpecs => "`rose pin` needs at least one spec",
+        Key::PinNeedsSpecsHelp => "example: `rose pin node@20` or `rose pin node@20 pnpm@9`",
+        Key::PinNeedsUnpinTarget => "`rose unpin` needs a target",
+        Key::PinNeedsUnpinTargetHelp => "example: `rose unpin node` or `rose unpin pnpm`",
+        Key::PinBadTarget => "`{name}` cannot be pinned or unpinned",
+        Key::PinBadTargetDetail => "supported: node, bun, deno, pnpm, yarn, npm",
+        Key::PinBadTargetHelp => {
+            "examples: `rose pin node@20`, `rose pin pnpm@9`, `rose unpin node`"
+        }
+        Key::PinPmNeedsVersion => "`{name}` needs an explicit version",
+        Key::PinPmNeedsVersionHelp => "example: `rose pin {name}@9`",
+        Key::PinOnePackageManager => {
+            "only one package manager can be pinned at a time"
+        }
+        Key::PinOnePackageManagerHelp => {
+            "`package.json` has one `packageManager` field; pick pnpm, yarn, or npm"
+        }
+        Key::PinDuplicate => "`{name}` is specified more than once",
+        Key::PinDuplicateHelp => "pin each runtime/package manager once per transaction",
+        Key::PinToIncompatible => "`{file}` cannot hold a `{name}` pin",
+        Key::PinToIncompatibleHelp => {
+            "node: .nvmrc, .node-version, .tool-versions, package.json | bun: .bun-version, .tool-versions | deno: .deno-version, .tool-versions | pnpm/yarn/npm: package.json"
+        }
+        Key::PinUnknownFile => "unknown pin destination `{file}`",
+        Key::PinUnknownFileHelp => {
+            "use .nvmrc, .node-version, .bun-version, .deno-version, .tool-versions, or package.json"
+        }
+        Key::PinNoPackageJson => "no `package.json` found in `{dir}`",
+        Key::PinNoPackageJsonHelp => {
+            "create one first (`npm init -y`), or pin a runtime with `--to <file>`"
+        }
+        Key::PinWrote => "pinned {name} {version} in {path}",
+        Key::PinRemoved => "unpinned {name} from {path}",
+        Key::PinDeleted => "removed {path}",
+        Key::PinNothingToUnpin => "nothing to unpin for `{name}`",
+        Key::PinNothingToUnpinHelp => {
+            "no selection file declares it; check the project files"
+        }
+        Key::PinUnpinAmbiguous => "`{name}` is declared in more than one file: {files}",
+        Key::PinUnpinAmbiguousHelp => "pick one: `rose unpin {name} --to <file>`",
+        Key::PinUnpinMismatch => "`{field}` in `{path}` is `{current}`, not `{expected}`",
+        Key::PinUnpinMismatchHelp => {
+            "run `rose unpin {name}` without a version to remove the current pin"
+        }
+        Key::PinRcAmbiguous => "`{path}` does not look like an exact version pin",
+        Key::PinRcAmbiguousHelp => "edit the file manually, or unpin with an exact version",
+        Key::PinJson => "cannot edit `{path}`: {detail}",
+        Key::PinJsonHelp => "fix the JSON syntax, then retry",
+        Key::PinRead => "cannot read `{path}`",
+        Key::PinWrite => "cannot write `{path}`",
+        Key::PinCwd => "cannot read the current directory",
 
         // commands/picker
         Key::PickNeedsSpec => "`rose {action}` needs a version spec",
@@ -236,7 +303,7 @@ pub fn text(key: Key) -> &'static str {
         Key::UtilTodo => "`{bin} {name}` is not implemented yet",
         Key::UtilTodoDetail => "this command ships in an upcoming milestone of the M0-M6 plan",
         Key::UtilTodoHelp1 => "see docs/ARCHITECTURE.md section 10 for the milestone map",
-        Key::UtilTodoHelp2 => "check `rose --help` for what exists today",
+        Key::UtilTodoHelp2 => "check `rose help` for what exists today",
 
         // commands/plan
         Key::PlanHeader => "PLAN (dry run - nothing changed)",
@@ -261,6 +328,9 @@ pub fn text(key: Key) -> &'static str {
         Key::PlanSetAlias => "    set      aliases.{name}  {old} -> {new}",
         Key::PlanUnalias => "  unalias {name}",
         Key::PlanRemoveAlias => "    remove   aliases.{name} = {old}",
+        Key::PlanPin => "  pin {target}",
+        Key::PlanUnpin => "  unpin {target}",
+        Key::PlanDelete => "    delete   {path}",
         Key::PlanCacheClean => "  cache clean",
         Key::PlanRemoveDir => "    remove   {path}  ({count} item(s), {size})",
         Key::PlanRemoveEmpty => "    remove   {path}  (empty)",
@@ -268,7 +338,7 @@ pub fn text(key: Key) -> &'static str {
         Key::PlanNothing => "    nothing to remove",
         Key::PlanUnsupported => "`--dry-run` is not supported for `{cmd}`",
         Key::PlanUnsupportedHelp1 => {
-            "dry run covers state-changing commands: install, uninstall, use, default, alias, unalias, cache clean"
+            "dry run covers state-changing commands: install, uninstall, use, default, pin, unpin, alias, unalias, cache clean"
         }
         Key::PlanUnsupportedHelp2 => "remove `--dry-run` and run the command for real",
         Key::PlanNeedsTarget => "`rose {action} --dry-run` needs an explicit target",

@@ -1,4 +1,4 @@
-//! `rose ls-remote` - versions available on the remote index, with filters.
+//! `rose list-remote` - versions available on the remote index, with filters.
 
 use crate::common::errors::{Code, Error, Result};
 use crate::intl::Key;

@@ -706,3 +706,169 @@ no tmp dir.
 
 NOT COMMITTED (per AGENTS.md: wait for user verification).
 Suggested: `feat: add --dry-run plan preview for state-changing commands`
+2026-10-27 23:17
+Refactor: derive tool names and paths from one table
+
+Decision: keep the shim set fixed and explicit (ARCHITECTURE 5.1), but stop
+encoding tool names twice. model.rs now has one private `Tool` table per
+runtime (name + layout); `tools()`, `primary_tool()`, and `tool_path()` all
+derive from it.
+
+Before: `tools()` hardcoded names, while `tool_path()` re-encoded them in a
+`(Runtime, tool)` match. Adding a tool could silently fall into the generic
+path branch, and the `which` help text could drift.
+
+After:
+- `ToolLayout`: VersionRoot | NodeBinary | NodeScript | Bunx.
+- NODE_TOOLS / BUN_TOOLS / DENO_TOOLS; the first entry is the primary tool.
+- `tools()` returns an iterator of names; `primary_tool()` takes the first
+  entry.
+- `tool_path()` looks up the table and dispatches on layout; unknown tools
+  keep the old version-root fallback.
+- `version_path_dirs()` derives the Unix `bin/` special case from the layout
+  instead of matching `Runtime::Node`.
+- bunx still prefers a shipped bunx binary and falls back to the primary tool.
+
+Tests: 42 passed. New tests cover primary-first ordering, the path shape of
+every tool layout, PATH dirs, and that `ArgWhichTool` help lists every managed
+tool.
+Verified unchanged paths on Windows with a fake ROSE_HOME: node/npm/npx,
+bun, bunx fallback, bunx direct, deno; unknown-tool error list is derived.
+
+No user-facing behavior change; USAGE/README unchanged.
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `refactor: derive tool names and paths from one table`
+2026-10-28 00:05
+Feature: short command aliases + version/lang/dry-run subcommands
+
+Decision: expose clap `visible_alias`es so shortcuts show in `rose --help`,
+and make the global flags available as real commands (user choice) so the
+usage command map can list one consistent set of bare command names.
+
+Aliases: `i` = install, `rm`/`un` = uninstall, `list` = ls (already),
+`list-remote` = ls-remote. USAGE now has a dedicated "alias" column instead
+of folding aliases into the command names.
+
+New commands:
+- `rose version` prints `<bin> <CARGO_PKG_VERSION>` (same as `-v`).
+- `rose lang` prints the active tag; `rose lang <LOCALE>` validates, saves
+  the canonical tag, and prints the same confirmation as `--lang`. `--lang`
+  stays a global flag but is not shown as an alias of `lang` in the map.
+- `rose dry-run <command> [args...]` is sugar for `rose --dry-run ...`.
+  Implemented as an argv rewrite in main before clap parses: skip leading
+  global flags (`--lang` + value, `-n`, `-h`, `-v`), replace the
+  `dry-run` token with `--dry-run` at position 1. Nested `dry-run dry-run`
+  collapses; a command argument literally named `dry-run` is untouched.
+- `help` is clap's built-in, now listed in the map.
+
+Version flag:
+- clap's default `-V`/`--version` is disabled (`disable_version_flag`);
+  a custom global `-v`/`--version` arg uses `ArgAction::Version`.
+  `propagate_version = true` keeps it working after subcommands.
+- `rose -V` is now an unknown argument; docs and help use `-v`.
+
+Implementation:
+- cli.rs: visible aliases; custom version flag; `Version`, `Lang { locale }`,
+  `DryRun { args }` variants; tests for aliases, the new commands, and
+  `-v` working / `-V` rejected; help test list updated.
+- main.rs: `main` collects argv, expands dry-run, calls `run(argv)`;
+  `persist_language` helper shared by `--lang` and `lang`; dispatch arms.
+- intl: CmdVersion, CmdLang, ArgLangLocale, CmdDryRun, ArgDryRunArgs,
+  LangCurrent.
+- docs/USAGE.md: command map with separate alias + variations columns and
+  help/version/lang/dry-run rows; `--lang` removed from the `lang` row;
+  global flags noted below the table; dry-run and language examples updated.
+  ARCHITECTURE synopsis and README feature line updated.
+- No new key needed for `version`: output uses CARGO_PKG_VERSION; the `-v`
+  help reuses CmdVersion.
+
+Not built/tested yet (user asked to hold).
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `feat: add short command aliases and global subcommands`
+2026-10-28 00:19
+Follow-up: list/list-remote primary, cleaner command map, help command
+
+Decision: `list` and `list-remote` are the primary command names; `ls` and
+`ls-remote` are the visible aliases (user follow-up, inverts the earlier
+mapping). Usage docs point users at `rose help` / `rose help <command>`
+instead of `--help`, and the command map uses `-` instead of `none` in empty
+cells to reduce clutter.
+
+Implementation:
+- cli.rs: `Command::Ls` -> `Command::List` (name `list`, alias `ls`);
+  `Command::LsRemote` -> `Command::ListRemote` (name `list-remote`, alias
+  `ls-remote`). Help/alias tests updated and the alias direction reversed.
+- main.rs: dispatch arms and dry-run test fixtures use `list`.
+- intl/en_in.rs: error hints now say `rose list` / `rose list-remote`.
+- docs/USAGE.md: command map columns `command | alias | variations`, empty
+  cells `-`; `--help` references replaced with `rose help`; examples and
+  section headings use `list` / `list-remote`; global flags line drops
+  `-h`/`--help`.
+- README, ARCHITECTURE, DEVELOPMENT, src-layout: same rename and help wording.
+- Handler modules stay `commands::ls` / `commands::ls_remote`; only the CLI
+  names changed.
+
+Not built/tested yet (user asked to hold).
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `refactor: make list/list-remote the primary commands`
+2026-10-28 00:24
+Follow-up: rename command handler modules
+
+Renamed `src/commands/ls.rs` -> `list.rs` and `ls_remote.rs` ->
+`list_remote.rs` so module names match the primary commands. Updated
+`commands/mod.rs` declarations, `main.rs` dispatch, intl section comments,
+and the `docs/src-layout.md` tree. No behavior change.
+
+Not built/tested yet (user asked to hold).
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `refactor: rename list command modules`
+2026-10-28 13:09
+Docs: pin/unpin specs and planned behavior
+
+Added `pin`/`unpin` to the README feature list as planned M3 work, and a
+dedicated USAGE section covering the supported specs (`node@`, `bun@`,
+`deno@`, `pnpm@`), destination files, consent/diff, `--yes`, and unpin.
+
+The command map note now lists the pin/unpin runtimes. Both commands remain
+stubs (exit 1) until M3; no behavior change.
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `docs: document pin/unpin specs and planned behavior`
+
+2026-10-28 13:50
+Feature: implement pin/unpin
+
+Implemented `rose pin` and `rose unpin` end to end.
+
+- pin: parse node/bun/deno specs plus pnpm/yarn/npm versions; runtime specs
+  resolve to exact versions via the installed-preferred policy, package
+  managers keep the version as typed.
+- Destinations: node `.nvmrc` > `.node-version` > `.tool-versions` >
+  `package.json:engines.node` (package.json when present, else create
+  `.nvmrc`); bun `.bun-version` > `.tool-versions`; deno `.deno-version` >
+  `.tool-versions`; package managers `package.json:packageManager`.
+- `--to FILE`, `--yes`, `--dry-run`; multiple specs in one transaction;
+  duplicate targets and more than one package manager rejected; non-TTY
+  without `--yes` is an error.
+- Edits are computed in memory, shown as a field-level diff, then written
+  atomically (temp + rename). `common/json_edit.rs` preserves JSON
+  whitespace/key order and CRLF; rc/`.tool-versions` are line-rewritten.
+- unpin removes only exact version pins, refuses semver ranges, and requires
+  `--to` when several files declare the same target; an emptied file is
+  deleted.
+- CLI: `Unpin` now takes `targets`, `--to`, `--yes`; main dispatch passes
+  pin/unpin args and the dry-run flag; added a parsing test for multiple
+  targets and flags.
+- intl: added pin/unpin and plan keys (plan pin/unpin/delete).
+- docs: USAGE command map, pin/unpin section, dry-run examples/support list;
+  README feature/quick start; ARCHITECTURE 6.1 flow and decisions, M3 row;
+  DEVELOPMENT status; src-layout tree.
+
+Not built/tested yet (user asked to hold).
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `feat: implement rose pin and unpin`

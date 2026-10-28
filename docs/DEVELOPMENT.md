@@ -7,7 +7,7 @@ pitch and quick start are in [README.md](../README.md); the design is in
 ## Status
 
 M0 store/CLI and the bun/deno backends are implemented. Shims, `setup`,
-`doctor`, `pin`, and the TUI are still stubs; see
+`doctor`, and the TUI are still stubs; `pin`/`unpin` are implemented. See
 [ARCHITECTURE.md](ARCHITECTURE.md) section 10 for the milestone map.
 
 ## Build
@@ -44,13 +44,13 @@ it:
 
 ```sh
 rose --lang en-IN      # save en-IN, no subcommand needed
-rose --lang en-IN ls   # save, then run `ls`
+rose --lang en-IN list # save, then run `list`
 ```
 
 Any use of `--lang` is saved (canonical tag: `en-US` is stored as `en-IN`).
 Startup reads the saved `language` and falls back to `en-IN`. An unknown tag
-fails with `ROSE-E1004` and leaves the saved value untouched. `--help` renders
-in the given tag but does not save it.
+fails with `ROSE-E1004` and leaves the saved value untouched. `rose --lang
+<tag> help` renders in the given tag but does not save it.
 
 Only `en-IN` ships today; [src-layout.md](src-layout.md#language) explains how
 to add a locale.

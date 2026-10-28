@@ -18,7 +18,7 @@ mod runtimes;
 use cli::{CacheOp, Cli, Command};
 use commands::util::{report, report_batch};
 use common::config::Config;
-use common::errors::{Code, Error};
+use common::errors::{Code, Error, Result};
 use intl::Key;
 
 /// Reads `--lang <tag>` / `--lang=<tag>` before clap builds help text, so the
@@ -42,6 +42,44 @@ fn lang_flag() -> Option<String> {
 /// Locale already saved in `config.toml`; there are no language env vars.
 fn config_lang() -> Option<String> {
     Config::load().language
+}
+
+/// Saves the active locale as the canonical tag and returns it.
+fn persist_language() -> Result<String> {
+    let tag = intl::active().code().to_string();
+    let mut cfg = Config::load();
+    cfg.set_language(&tag);
+    cfg.save()?;
+    Ok(tag)
+}
+
+/// `rose dry-run <command>` is sugar for `rose --dry-run <command>`. Rewrite
+/// argv before clap parses it so global flags (including `--lang`) keep
+/// working; nested forms collapse into one dry run.
+fn expand_dry_run(argv: &mut Vec<String>) -> bool {
+    let mut i = 1;
+    let mut flagged = false;
+    while i < argv.len() {
+        let token = argv[i].clone();
+        match token.as_str() {
+            "--lang" => i += 2,
+            "--dry-run" | "-n" => {
+                flagged = true;
+                i += 1;
+            }
+            "--help" | "-h" | "--version" | "-v" => i += 1,
+            a if a.starts_with("--lang=") => i += 1,
+            "dry-run" => {
+                argv.remove(i);
+                if !flagged {
+                    argv.insert(1, "--dry-run".to_string());
+                }
+                return true;
+            }
+            _ => break,
+        }
+    }
+    false
 }
 
 /// Which name the user invoked us by (`rose` or `nvm`).
@@ -69,6 +107,12 @@ fn fail_locale(title: String) -> ! {
 }
 
 fn main() {
+    let mut argv: Vec<String> = std::env::args().collect();
+    while expand_dry_run(&mut argv) {}
+    std::process::exit(run(argv));
+}
+
+fn run(argv: Vec<String>) -> i32 {
     let explicit = lang_flag();
     let stored = config_lang();
     let choice = explicit.as_deref().or(stored.as_deref());
@@ -77,7 +121,7 @@ fn main() {
     }
 
     let bin = invoked_as();
-    let mut cli = Cli::parse();
+    let mut cli = Cli::parse_from(argv.clone());
     let dry_run = cli.dry_run;
 
     // `--lang` is a setter, not a one-shot override: save the canonical tag so
@@ -88,19 +132,18 @@ fn main() {
             if let Err(title) = intl::init(Some(&tag), true) {
                 fail_locale(title);
             }
-            let tag = intl::active().code().to_string();
-            let mut cfg = Config::load();
-            cfg.set_language(&tag);
-            if let Err(e) = cfg.save() {
-                eprintln!("{e}");
-                std::process::exit(1);
+            match persist_language() {
+                Ok(tag) => Some(tag),
+                Err(e) => {
+                    eprintln!("{e}");
+                    return 1;
+                }
             }
-            Some(tag)
         }
         None => None,
     };
 
-    let code = match cli.command {
+    match cli.command {
         None => {
             // `arg_required_else_help` guards bare `rose`, so this is the
             // `rose --lang <tag>` case.
@@ -120,10 +163,14 @@ fn main() {
         Some(Command::Default { spec, .. }) => {
             report(commands::use_::run(spec, "default", dry_run))
         }
-        Some(Command::Pin { .. }) => commands::pin::run(bin),
-        Some(Command::Unpin { .. }) => commands::pin::run_unpin(bin),
-        Some(Command::Ls) => report(commands::ls::run()),
-        Some(Command::LsRemote { spec }) => report(commands::ls_remote::run(spec)),
+        Some(Command::Pin { specs, to, yes }) => {
+            report(commands::pin::run(specs, to, yes, dry_run))
+        }
+        Some(Command::Unpin { targets, to, yes }) => {
+            report(commands::pin::run_unpin(targets, to, yes, dry_run))
+        }
+        Some(Command::List) => report(commands::list::run()),
+        Some(Command::ListRemote { spec }) => report(commands::list_remote::run(spec)),
         Some(Command::Current) => report(commands::current::run()),
         Some(Command::Which { tool }) => report(commands::which::run(&tool)),
         Some(Command::Run { .. }) if dry_run => commands::plan::unsupported("run"),
@@ -144,7 +191,83 @@ fn main() {
         Some(Command::Setup { .. }) => commands::setup::run(bin),
         Some(Command::Doctor) => commands::doctor::run(bin),
         Some(Command::Ui) => commands::ui::run(bin),
-    };
+        Some(Command::Version) => {
+            println!("{bin} {}", env!("CARGO_PKG_VERSION"));
+            0
+        }
+        Some(Command::Lang { locale }) => match locale {
+            Some(tag) => {
+                if let Err(title) = intl::init(Some(&tag), true) {
+                    fail_locale(title);
+                }
+                match persist_language() {
+                    Ok(tag) => {
+                        println!("{}", crate::tf!(Key::LangSet, lang = tag));
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("{e}");
+                        1
+                    }
+                }
+            }
+            None => {
+                println!(
+                    "{}",
+                    crate::tf!(Key::LangCurrent, lang = intl::active().code())
+                );
+                0
+            }
+        },
+        // Pre-scan normally rewrites `dry-run` before clap sees it; this
+        // fallback keeps the variant honest if a caller parses `Cli` directly.
+        Some(Command::DryRun { args }) => {
+            let mut nested = vec![argv[0].clone(), "--dry-run".to_string()];
+            nested.extend(args);
+            run(nested)
+        }
+    }
+}
 
-    std::process::exit(code);
+#[cfg(test)]
+mod tests {
+    use super::expand_dry_run;
+
+    fn expand(args: &[&str]) -> Vec<String> {
+        let mut argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        while expand_dry_run(&mut argv) {}
+        argv
+    }
+
+    #[test]
+    fn dry_run_subcommand_becomes_the_flag() {
+        assert_eq!(
+            expand(&["rose", "dry-run", "install", "node@20"]),
+            ["rose", "--dry-run", "install", "node@20"]
+        );
+        assert_eq!(
+            expand(&["rose", "--lang", "en-IN", "dry-run", "list"]),
+            ["rose", "--dry-run", "--lang", "en-IN", "list"]
+        );
+        assert_eq!(
+            expand(&["rose", "-n", "dry-run", "list"]),
+            ["rose", "-n", "list"]
+        );
+        assert_eq!(
+            expand(&["rose", "dry-run", "dry-run", "list"]),
+            ["rose", "--dry-run", "list"]
+        );
+    }
+
+    #[test]
+    fn dry_run_as_a_value_is_left_alone() {
+        assert_eq!(
+            expand(&["rose", "install", "dry-run"]),
+            ["rose", "install", "dry-run"]
+        );
+        assert_eq!(
+            expand(&["rose", "lang", "dry-run"]),
+            ["rose", "lang", "dry-run"]
+        );
+    }
 }

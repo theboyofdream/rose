@@ -18,10 +18,10 @@ src/
 |  |- doctor.rs            # stub until M1/M4
 |  |- exec.rs
 |  |- install.rs
-|  |- ls.rs
-|  |- ls_remote.rs
+|  |- list.rs
+|  |- list_remote.rs
 |  |- picker.rs            # interactive install/use selection
-|  |- pin.rs               # pin + unpin stubs until M3
+|  |- pin.rs               # pin + unpin (project writes, consent-gated)
 |  |- run.rs
 |  |- setup.rs             # stub until M1
 |  |- ui.rs                # stub until M5
@@ -35,6 +35,7 @@ src/
 |  |- config.rs            # <ROSE_HOME>/config.toml
 |  |- errors.rs            # ROSE-Exxxx taxonomy + rendering
 |  |- fs.rs                # zip/tar.gz unpacking
+|  |- json_edit.rs         # format-preserving JSON field edits
 |  |- net.rs               # HTTP agent, proxy, download, fetch
 |  `- paths.rs             # <ROSE_HOME> layout
 |- intl/                   # user-facing strings + locale resolution
@@ -91,13 +92,13 @@ environment variable:
 
 ```sh
 rose --lang en-IN      # validate + save, then exit
-rose --lang en-IN ls   # save, then run the command
+rose --lang en-IN list # save, then run the command
 ```
 
 Startup order: `config.toml` `language` > `en-IN`. `--lang` is strict (unknown
 tag = ROSE-E1004, saved value unchanged); a stored tag that no longer parses
 falls back to `en-IN` silently. `--lang` is pre-scanned, so `rose --lang <tag>
---help` renders in that language (help never writes config: only a real run
+help` renders in that language (help never writes config: only a real run
 saves the tag). Only `en-IN` ships today; the catalog is ready for more.
 
 ```toml

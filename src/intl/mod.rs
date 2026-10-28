@@ -60,6 +60,7 @@ pub enum Key {
     // intl
     LangUnknown,
     LangSet,
+    LangCurrent,
 
     // cli
     CliAbout,
@@ -105,6 +106,11 @@ pub enum Key {
     ArgSetupForce,
     CmdDoctor,
     CmdUi,
+    CmdVersion,
+    CmdLang,
+    ArgLangLocale,
+    CmdDryRun,
+    ArgDryRunArgs,
 
     // errors
     ErrLabel,
@@ -220,14 +226,59 @@ pub enum Key {
     ExecExample,
     ExecPath,
 
-    // commands/ls
+    // commands/list
     LsDefaultMissing,
     LsEmpty,
 
-    // commands/ls_remote
+    // commands/list_remote
     RemoteLts,
     RemoteNoMatch,
     RemoteNoMatchHelp,
+
+    // commands/pin
+    PinWillModify,
+    PinFieldChange,
+    PinFieldNew,
+    PinFieldRemove,
+    PinNothing,
+    PinConfirm,
+    PinNeedsYes,
+    PinNeedsYesHelp,
+    PinNeedsSpecs,
+    PinNeedsSpecsHelp,
+    PinNeedsUnpinTarget,
+    PinNeedsUnpinTargetHelp,
+    PinBadTarget,
+    PinBadTargetDetail,
+    PinBadTargetHelp,
+    PinPmNeedsVersion,
+    PinPmNeedsVersionHelp,
+    PinOnePackageManager,
+    PinOnePackageManagerHelp,
+    PinDuplicate,
+    PinDuplicateHelp,
+    PinToIncompatible,
+    PinToIncompatibleHelp,
+    PinUnknownFile,
+    PinUnknownFileHelp,
+    PinNoPackageJson,
+    PinNoPackageJsonHelp,
+    PinWrote,
+    PinRemoved,
+    PinDeleted,
+    PinNothingToUnpin,
+    PinNothingToUnpinHelp,
+    PinUnpinAmbiguous,
+    PinUnpinAmbiguousHelp,
+    PinUnpinMismatch,
+    PinUnpinMismatchHelp,
+    PinRcAmbiguous,
+    PinRcAmbiguousHelp,
+    PinJson,
+    PinJsonHelp,
+    PinRead,
+    PinWrite,
+    PinCwd,
 
     // commands/picker
     PickNeedsSpec,
@@ -288,6 +339,9 @@ pub enum Key {
     PlanSetAlias,
     PlanUnalias,
     PlanRemoveAlias,
+    PlanPin,
+    PlanUnpin,
+    PlanDelete,
     PlanCacheClean,
     PlanRemoveDir,
     PlanRemoveEmpty,
