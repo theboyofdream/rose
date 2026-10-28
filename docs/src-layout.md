@@ -25,7 +25,7 @@ src/
 |  |- run.rs
 |  |- setup.rs             # stub until M1
 |  |- ui.rs                # stub until M5
-|  |- uninstall.rs
+|  |- uninstall.rs          # uninstall versions + `self`
 |  |- use_.rs              # `use` + `default` (keyword-safe module name)
 |  |- util.rs              # report/spawn_forward/todo_cmd
 |  `- which.rs

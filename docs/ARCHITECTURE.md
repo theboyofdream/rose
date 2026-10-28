@@ -253,6 +253,7 @@ rose exec <spec> -- <cmd>  # run any command with that version's bin on PATH
 rose uninstall [spec]... # bare = picker of installed versions
                            # aliases: rose rm, rose un
                            # several specs = batch; same continue-on-error rules
+rose uninstall self        # remove rose + all data in ROSE_HOME (consent-gated)
 rose alias [name] [spec] / rose unalias <name>
 rose cache dir|clean
 rose setup                 # install/refresh shims + PATH (idempotent, prints diff)

@@ -93,6 +93,7 @@ pub enum Key {
     ArgExecCmd,
     CmdUninstall,
     ArgUninstallSpec,
+    ArgUninstallYes,
     BatchFailed,
     CmdAlias,
     ArgAliasName,
@@ -311,6 +312,24 @@ pub enum Key {
     WhichToolSet,
     WhichNoDefaultHelp,
 
+    // commands/uninstall
+    SelfOnly,
+    SelfOnlyHelp,
+    SelfNeedsYes,
+    SelfNeedsYesHelp,
+    SelfWillRemove,
+    SelfWillRemoveExe,
+    SelfExeKept,
+    SelfRemoved,
+    SelfRemovedScheduled,
+    SelfNothing,
+    SelfRemoveFail,
+    SelfRemoveFailHelp1,
+    SelfRemoveFailHelp2,
+    SelfExeMissing,
+    SelfUnsafeHome,
+    SelfUnsafeHomeHelp,
+
     // commands/util
     UtilSpawn,
     UtilTodo,
@@ -352,6 +371,7 @@ pub enum Key {
     PlanUnsupportedHelp2,
     PlanNeedsTarget,
     PlanNeedsTargetHelp,
+    PlanSelfExe,
 }
 
 static ACTIVE: AtomicU8 = AtomicU8::new(0);

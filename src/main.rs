@@ -177,8 +177,8 @@ fn run(argv: Vec<String>) -> i32 {
         Some(Command::Run { spec, args }) => report(commands::run::run(&spec, &args)),
         Some(Command::Exec { .. }) if dry_run => commands::plan::unsupported("exec"),
         Some(Command::Exec { spec, cmd }) => report(commands::exec::run(&spec, &cmd)),
-        Some(Command::Uninstall { specs }) => {
-            report_batch(commands::uninstall::run(specs, dry_run))
+        Some(Command::Uninstall { specs, yes }) => {
+            report_batch(commands::uninstall::run(specs, yes, dry_run))
         }
         Some(Command::Alias { name, spec }) => {
             report(commands::alias::run(name, spec, dry_run))

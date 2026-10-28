@@ -46,10 +46,11 @@ pub fn text(key: Key) -> &'static str {
         Key::CmdExec => "Run any command with that version's bin on PATH",
         Key::ArgExecSpec => "Target spec, e.g. `20` or `bun@1.2`",
         Key::ArgExecCmd => "Command and arguments (trailing, may start with `-`)",
-        Key::CmdUninstall => "Uninstall one or more versions",
+        Key::CmdUninstall => "Uninstall one or more versions, or rose itself (`self`)",
         Key::ArgUninstallSpec => {
-            "One or more target specs, e.g. `node@20 bun@1.2`; bare = interactive picker"
+            "One or more target specs (e.g. `node@20 bun@1.2`), or `self`; bare = interactive picker"
         }
+        Key::ArgUninstallYes => "Skip the confirmation prompt for `self` (non-interactive)",
         Key::BatchFailed => "{failed} of {total} targets failed",
         Key::CmdAlias => "Named aliases (nvm-style, e.g. `default -> 20`)",
         Key::ArgAliasName => "Existing alias to inspect",
@@ -261,6 +262,32 @@ pub fn text(key: Key) -> &'static str {
         Key::PinWrite => "cannot write `{path}`",
         Key::PinCwd => "cannot read the current directory",
 
+        // commands/uninstall
+        Key::SelfOnly => "`self` must be the only `rose uninstall` target",
+        Key::SelfOnlyHelp => "run `rose uninstall self` on its own; uninstall versions separately",
+        Key::SelfNeedsYes => "`rose uninstall self` needs confirmation but stdin is not a terminal",
+        Key::SelfNeedsYesHelp => "re-run with `--yes` to remove rose non-interactively",
+        Key::SelfWillRemove => "rose will remove `{home}` ({count} installed version(s))",
+        Key::SelfWillRemoveExe => {
+            "rose will remove `{home}` ({count} installed version(s)), including the running binary"
+        }
+        Key::SelfExeKept => "left `{exe}` in place (outside ROSE_HOME) - delete it manually",
+        Key::SelfRemoved => "removed `{home}`",
+        Key::SelfRemovedScheduled => {
+            "removed `{home}`; the running binary finishes deleting after this process exits"
+        }
+        Key::SelfNothing => "nothing to remove",
+        Key::SelfRemoveFail => "cannot remove `{path}`",
+        Key::SelfRemoveFailHelp1 => "close terminals/editors using these runtimes, then retry",
+        Key::SelfRemoveFailHelp2 => "or delete the directory manually",
+        Key::SelfExeMissing => "cannot locate the running rose executable",
+        Key::SelfUnsafeHome => {
+            "refusing to remove `{home}` - it is a root, your home directory, or the current directory"
+        }
+        Key::SelfUnsafeHomeHelp => {
+            "point ROSE_HOME at rose's own directory (default `~/.rose`), then retry"
+        }
+
         // commands/picker
         Key::PickNeedsSpec => "`rose {action}` needs a version spec",
         Key::PickNeedsTty => "interactive selection requires a terminal (stdin+stdout)",
@@ -343,5 +370,6 @@ pub fn text(key: Key) -> &'static str {
         Key::PlanUnsupportedHelp2 => "remove `--dry-run` and run the command for real",
         Key::PlanNeedsTarget => "`rose {action} --dry-run` needs an explicit target",
         Key::PlanNeedsTargetHelp => "pass one: `rose --dry-run {action} 20`",
+        Key::PlanSelfExe => "    keep     {path}  (outside ROSE_HOME - delete it manually)",
     }
 }

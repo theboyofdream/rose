@@ -113,6 +113,8 @@ pub(crate) enum Command {
     Uninstall {
         #[arg(help = t(Key::ArgUninstallSpec))]
         specs: Vec<String>,
+        #[arg(long, help = t(Key::ArgUninstallYes))]
+        yes: bool,
     },
     #[command(about = t(Key::CmdAlias))]
     Alias {
@@ -198,13 +200,25 @@ mod tests {
         assert!(Cli::try_parse_from(["rose", "uninstall"]).is_ok());
         let cli = Cli::try_parse_from(["rose", "uninstall"]).unwrap();
         match cli.command {
-            Some(Command::Uninstall { specs }) => assert!(specs.is_empty()),
+            Some(Command::Uninstall { specs, yes }) => {
+                assert!(specs.is_empty());
+                assert!(!yes);
+            }
             _ => panic!("expected uninstall"),
         }
 
         let cli = Cli::try_parse_from(["rose", "uninstall", "node@20", "bun@1"]).unwrap();
         match cli.command {
-            Some(Command::Uninstall { specs }) => assert_eq!(specs, ["node@20", "bun@1"]),
+            Some(Command::Uninstall { specs, .. }) => assert_eq!(specs, ["node@20", "bun@1"]),
+            _ => panic!("expected uninstall"),
+        }
+
+        let cli = Cli::try_parse_from(["rose", "uninstall", "self", "--yes"]).unwrap();
+        match cli.command {
+            Some(Command::Uninstall { specs, yes }) => {
+                assert_eq!(specs, ["self"]);
+                assert!(yes);
+            }
             _ => panic!("expected uninstall"),
         }
     }

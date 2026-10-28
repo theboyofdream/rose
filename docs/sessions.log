@@ -872,3 +872,41 @@ Not built/tested yet (user asked to hold).
 
 NOT COMMITTED (per AGENTS.md: wait for user verification).
 Suggested: `feat: implement rose pin and unpin`
+
+2026-10-28 23:46
+Feature: rose uninstall self
+
+Added self-uninstall: `rose uninstall self` (aliases `rm`/`un` work too).
+
+Decisions:
+- `self` is a reserved uninstall target, never a runtime spec; it must be the
+  only target (mixing fails ROSE-E2000).
+- It removes the whole ROSE_HOME (versions, cache, tmp, shims, bin, config),
+  matching Volta's self-uninstall. Confirmation is a y/N prompt; non-TTY
+  requires `--yes`. `--dry-run` prints item count/size.
+- The running binary is removed only when it lives inside ROSE_HOME. A dev
+  build or package-manager binary elsewhere is left alone and named in the
+  output.
+- Windows cannot delete a loaded exe: other entries are removed now, then a
+  detached `cmd` retries `rmdir` after exit. `raw_arg` is required so cmd
+  quoting survives; `Command::args` broke the nested quotes.
+- Safety refusals: filesystem root, user home, current dir or its ancestor.
+- PATH is untouched because `rose setup` is still a stub; docs say to remove
+  a manually added entry.
+
+Implementation:
+- cli.rs: Uninstall gains `--yes`; help mentions `self`.
+- commands/uninstall.rs: self dispatch, plan output, confirmation, guarded
+  removal (3 retries -> ROSE-E4002), Windows deferred cleanup.
+- intl: ArgUninstallYes + Self* keys + PlanSelfExe.
+- docs: USAGE command map/dry-run/uninstall section, ARCHITECTURE synopsis,
+  README feature, src-layout.
+- Tests: reserved/exclusive target, component-wise containment, unsafe-home
+  refusals, child-removal keeps the exe's directory. Verified by hand:
+  dry-run, non-TTY error, --yes removal, in-home deferred Windows removal.
+
+Pre-existing unrelated failure: pin::tests::updates_and_removes_tool_versions
+fails on this machine (left None, expected Some("18.20.4")).
+
+NOT COMMITTED (per AGENTS.md: wait for user verification).
+Suggested: `feat: add rose uninstall self`

@@ -12,6 +12,8 @@ executable. Volta-style runtime architecture with nvm-style commands.
   `alias`.
 - Project pinning: `pin`/`unpin` write the selected version into the project's
   own config with a diff and explicit consent.
+- Self-uninstall: `rose uninstall self` removes the binary and everything in
+  `ROSE_HOME`, after a confirmation.
 - Batch targets: `rose install node@20 bun@1.2`; a failure does not stop the
   rest.
 - `--dry-run` previews installs, removals, config writes, and cache cleanup

@@ -10,7 +10,7 @@ are in [DEVELOPMENT.md](DEVELOPMENT.md).
 | ----------------- | ------------- | ----------------------------------- |
 | `install`         | `i`           | picker, `<target>`, `<target>...`   |
 | `use` / `default` | -             | picker, `<target>`                  |
-| `uninstall`       | `rm`, `un`    | picker, `<target>...`               |
+| `uninstall`       | `rm`, `un`    | picker, `<target>...`, `self`       |
 | `list`            | `ls`          | -                                   |
 | `list-remote`     | `ls-remote`   | -, `[filter]`                       |
 | `current`         | -             | -                                   |
@@ -46,6 +46,7 @@ rose install node@20 --dry-run       # so does the trailing form
 rose dry-run install node@20         # subcommand form
 rose use 20 -n
 rose uninstall node@20 -n
+rose uninstall self -n
 rose alias lts 20 -n
 rose pin node@20 -n
 rose unpin node -n
@@ -92,8 +93,8 @@ rose will modify:
 
 Rules:
 
-- Supported: `install`, `uninstall`, `use`, `default`, `pin`, `unpin`,
-  `alias <name> <spec>`, `unalias`, and `cache clean`.
+- Supported: `install`, `uninstall` (including `self`), `use`, `default`,
+  `pin`, `unpin`, `alias <name> <spec>`, `unalias`, and `cache clean`.
 - Nothing is written: no downloads, no unpack, no `config.toml` change, and no
   index cache file. A cold index is fetched into memory only; a stale cache is
   still used when offline.
@@ -199,6 +200,9 @@ rose default 20      # exact synonym of use
 rose uninstall                    # picker: installed runtimes + versions
 rose uninstall node@20            # highest installed 20.x
 rose uninstall node@20 bun@1.2    # batch
+rose uninstall self               # remove rose + everything in ROSE_HOME
+rose uninstall self --yes         # non-interactive
+rose uninstall self --dry-run     # print what would be removed
 ```
 
 - Bare `rose uninstall` picks from **installed** versions only: runtime menu,
@@ -210,6 +214,25 @@ rose uninstall node@20 bun@1.2    # batch
 - Failures continue the batch; exit code 1 when any target failed.
 - Windows in-use files are retried 3 times, then `ROSE-E4002`.
 - The default is not cleared: `list` and `current` will flag it as missing.
+
+`self`:
+
+- `self` must be the only target. It removes the whole `ROSE_HOME`: installed
+  versions, cache, tmp, shims, `bin/rose.exe`/`nvm.exe` when present, and
+  `config.toml`.
+- It prints the directory and installed-version count, then asks
+  `Continue? [y/N]`. Declining prints `Nothing changed.`; a non-terminal
+  without `--yes` fails with `ROSE-E2002`.
+- The binary is removed only when it lives inside `ROSE_HOME`. A binary
+  elsewhere (a dev build or a package-manager install) is left in place and
+  named in the output; delete it yourself.
+- On Windows the running binary cannot be deleted in place: everything else
+  is removed now and a detached `cmd` removes the remaining directory after
+  this process exits.
+- PATH is not edited: `rose setup` is still a stub. If you added
+  `ROSE_HOME\bin` to PATH manually, remove that entry yourself.
+- `self` refuses to run when `ROSE_HOME` is a filesystem root, your user home,
+  or the current directory (`ROSE-E4999`).
 
 ## list / current / which
 
