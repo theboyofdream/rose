@@ -1,3 +1,4 @@
 /target
+/rose.exe
 Cargo.lock.bak
 *.tmp

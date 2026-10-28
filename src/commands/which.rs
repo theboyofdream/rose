@@ -9,12 +9,11 @@ use crate::tf;
 pub(crate) fn run(tool: &str) -> Result<()> {
     let rt = Runtime::ALL
         .into_iter()
-        .find(|rt| rt.tools().contains(&tool))
+        .find(|rt| rt.tools().any(|t| t == tool))
         .ok_or_else(|| {
             // derive the managed tool list from the runtime model - no
             // hardcoded names here
-            let tools: Vec<&str> =
-                Runtime::ALL.iter().flat_map(|r| r.tools().iter().copied()).collect();
+            let tools: Vec<&str> = Runtime::ALL.iter().flat_map(|r| r.tools()).collect();
             Error::new(Code::InvalidSpec, tf!(Key::WhichUnknown, tool = tool))
                 .detail(tf!(Key::WhichToolSet, tools = tools.join(", ")))
         })?;
