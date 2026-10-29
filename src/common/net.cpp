@@ -2,208 +2,61 @@
 #include "common/paths.hpp"
 #include "constants.hpp"
 
-#include <windows.h>
-#include <winhttp.h>
+#include <curl/curl.h>
 #include <fstream>
-#include <vector>
 #include <iostream>
 
 namespace rose::net {
 
 namespace fs = std::filesystem;
 
-struct HttpUrlComponents {
-    std::wstring host;
-    std::wstring path;
-    INTERNET_PORT port;
-    bool is_https;
-};
-
-static bool parse_url(std::string_view url_str, HttpUrlComponents& out) {
-    std::wstring wide_url(url_str.begin(), url_str.end());
-
-    URL_COMPONENTS urlComp;
-    ZeroMemory(&urlComp, sizeof(urlComp));
-    urlComp.dwStructSize = sizeof(urlComp);
-    urlComp.dwHostNameLength = (DWORD)-1;
-    urlComp.dwUrlPathLength = (DWORD)-1;
-    urlComp.dwExtraInfoLength = (DWORD)-1;
-
-    if (!WinHttpCrackUrl(wide_url.c_str(), (DWORD)wide_url.length(), 0, &urlComp)) {
-        return false;
-    }
-
-    out.host = std::wstring(urlComp.lpszHostName, urlComp.dwHostNameLength);
-    std::wstring path = std::wstring(urlComp.lpszUrlPath, urlComp.dwUrlPathLength);
-    if (urlComp.dwExtraInfoLength > 0) {
-        path += std::wstring(urlComp.lpszExtraInfo, urlComp.dwExtraInfoLength);
-    }
-    if (path.empty()) path = L"/";
-    out.path = path;
-    out.port = urlComp.nPort;
-    out.is_https = (urlComp.nScheme == INTERNET_SCHEME_HTTPS);
-    return true;
+static size_t write_string_callback(void* contents, size_t size, size_t nmemb, void* userp) {
+    size_t total = size * nmemb;
+    auto* str = static_cast<std::string*>(userp);
+    str->append(static_cast<char*>(contents), total);
+    return total;
 }
 
-static Result<std::string> http_get_internal(std::string_view url, const fs::path* dest_file) {
-    std::string current_url = std::string(url);
-    const int max_redirects = 5;
-
-    for (int redirect_count = 0; redirect_count < max_redirects; ++redirect_count) {
-        HttpUrlComponents parts;
-        if (!parse_url(current_url, parts)) {
-            return Error(Code::Network, "invalid URL: " + current_url);
-        }
-
-        HINTERNET hSession = WinHttpOpen(
-            L"rose/0.0.1",
-            WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-            WINHTTP_NO_PROXY_NAME,
-            WINHTTP_NO_PROXY_BYPASS,
-            0
-        );
-
-        if (!hSession) {
-            return Error(Code::Network, "failed to open WinHTTP session");
-        }
-
-        HINTERNET hConnect = WinHttpConnect(hSession, parts.host.c_str(), parts.port, 0);
-        if (!hConnect) {
-            WinHttpCloseHandle(hSession);
-            return Error(Code::Network, "failed to connect to host: " + std::string(parts.host.begin(), parts.host.end()));
-        }
-
-        DWORD flags = parts.is_https ? WINHTTP_FLAG_SECURE : 0;
-        HINTERNET hRequest = WinHttpOpenRequest(
-            hConnect,
-            L"GET",
-            parts.path.c_str(),
-            NULL,
-            WINHTTP_NO_REFERER,
-            WINHTTP_DEFAULT_ACCEPT_TYPES,
-            flags
-        );
-
-        if (!hRequest) {
-            WinHttpCloseHandle(hConnect);
-            WinHttpCloseHandle(hSession);
-            return Error(Code::Network, "failed to open HTTP request");
-        }
-
-        // Set timeouts (15 seconds)
-        DWORD timeout_ms = static_cast<DWORD>(rose::CONNECT_TIMEOUT_SECS * 1000);
-        WinHttpSetTimeouts(hRequest, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
-
-        // Auto-redirect
-        DWORD option = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
-        WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &option, sizeof(option));
-
-        if (!WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) {
-            WinHttpCloseHandle(hRequest);
-            WinHttpCloseHandle(hConnect);
-            WinHttpCloseHandle(hSession);
-            return Error(Code::Network, "failed to send HTTP request to " + current_url);
-        }
-
-        if (!WinHttpReceiveResponse(hRequest, NULL)) {
-            WinHttpCloseHandle(hRequest);
-            WinHttpCloseHandle(hConnect);
-            WinHttpCloseHandle(hSession);
-            return Error(Code::Network, "failed to receive HTTP response from " + current_url);
-        }
-
-        DWORD statusCode = 0;
-        DWORD statusCodeSize = sizeof(statusCode);
-        WinHttpQueryHeaders(
-            hRequest,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            WINHTTP_HEADER_NAME_BY_INDEX,
-            &statusCode,
-            &statusCodeSize,
-            WINHTTP_NO_HEADER_INDEX
-        );
-
-        // Handle redirect if policy didn't catch it
-        if (statusCode == 301 || statusCode == 302 || statusCode == 307 || statusCode == 308) {
-            DWORD locSize = 0;
-            WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, NULL, NULL, &locSize, NULL);
-            if (GetLastError() == ERROR_INSUFFICIENT_BUFFER) {
-                std::vector<wchar_t> locBuf(locSize / sizeof(wchar_t) + 1);
-                if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, NULL, locBuf.data(), &locSize, NULL)) {
-                    std::wstring wideLoc(locBuf.data());
-                    current_url = std::string(wideLoc.begin(), wideLoc.end());
-                    WinHttpCloseHandle(hRequest);
-                    WinHttpCloseHandle(hConnect);
-                    WinHttpCloseHandle(hSession);
-                    continue;
-                }
-            }
-        }
-
-        if (statusCode < 200 || statusCode >= 300) {
-            WinHttpCloseHandle(hRequest);
-            WinHttpCloseHandle(hConnect);
-            WinHttpCloseHandle(hSession);
-            return Error(Code::Network, "HTTP error status " + std::to_string(statusCode) + " for " + current_url);
-        }
-
-        // Stream body
-        std::ofstream out_file;
-        if (dest_file != nullptr) {
-            std::string err;
-            if (dest_file->has_parent_path()) {
-                paths::ensure_dir(dest_file->parent_path(), &err);
-            }
-            out_file.open(*dest_file, std::ios::binary);
-            if (!out_file.is_open()) {
-                WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                return Error(Code::Store, "failed to open output file: " + dest_file->string());
-            }
-        }
-
-        std::string body_text;
-        DWORD bytesRead = 0;
-        char buffer[32768];
-
-        do {
-            if (!WinHttpReadData(hRequest, buffer, sizeof(buffer), &bytesRead)) {
-                WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                if (dest_file) {
-                    out_file.close();
-                    fs::remove(*dest_file);
-                }
-                return Error(Code::DownloadFailed, "error reading HTTP response data from " + current_url);
-            }
-
-            if (bytesRead > 0) {
-                if (dest_file) {
-                    out_file.write(buffer, bytesRead);
-                } else {
-                    body_text.append(buffer, bytesRead);
-                }
-            }
-        } while (bytesRead > 0);
-
-        WinHttpCloseHandle(hRequest);
-        WinHttpCloseHandle(hConnect);
-        WinHttpCloseHandle(hSession);
-
-        if (dest_file) {
-            out_file.close();
-            return std::string{};
-        }
-        return body_text;
-    }
-
-    return Error(Code::Network, "too many redirects encountered for " + std::string(url));
+static size_t write_file_callback(void* contents, size_t size, size_t nmemb, void* userp) {
+    size_t total = size * nmemb;
+    auto* f = static_cast<std::ofstream*>(userp);
+    f->write(static_cast<char*>(contents), total);
+    return total;
 }
 
 Result<std::string> fetch_text(std::string_view url) {
-    return http_get_internal(url, nullptr);
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        return Error(Code::Network, "failed to initialize libcurl");
+    }
+
+    std::string response;
+    std::string s_url(url);
+
+    curl_easy_setopt(curl, CURLOPT_URL, s_url.c_str());
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, std::string(rose::USER_AGENT).c_str());
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_string_callback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, static_cast<long>(rose::CONNECT_TIMEOUT_SECS));
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+
+    CURLcode res = curl_easy_perform(curl);
+    long http_code = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
+    curl_easy_cleanup(curl);
+
+    if (res != CURLE_OK) {
+        return Error(Code::Network, "libcurl request failed for " + s_url)
+            .detail(curl_easy_strerror(res));
+    }
+
+    if (http_code < 200 || http_code >= 300) {
+        return Error(Code::Network, "HTTP status " + std::to_string(http_code) + " for " + s_url);
+    }
+
+    return response;
 }
 
 Result<nlohmann::json> fetch_json(std::string_view url, Code error_code) {
@@ -219,10 +72,48 @@ Result<nlohmann::json> fetch_json(std::string_view url, Code error_code) {
 }
 
 Result<void> download_to(std::string_view url, const fs::path& dest) {
-    auto res = http_get_internal(url, &dest);
-    if (!res.ok()) {
-        return res.error();
+    std::string err;
+    if (dest.has_parent_path()) {
+        paths::ensure_dir(dest.parent_path(), &err);
     }
+
+    std::ofstream out_file(dest, std::ios::binary);
+    if (!out_file.is_open()) {
+        return Error(Code::Store, "failed to open output file: " + dest.string());
+    }
+
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        return Error(Code::Network, "failed to initialize libcurl");
+    }
+
+    std::string s_url(url);
+    curl_easy_setopt(curl, CURLOPT_URL, s_url.c_str());
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, std::string(rose::USER_AGENT).c_str());
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_file_callback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out_file);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, static_cast<long>(rose::CONNECT_TIMEOUT_SECS));
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+
+    CURLcode res = curl_easy_perform(curl);
+    long http_code = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
+    curl_easy_cleanup(curl);
+    out_file.close();
+
+    if (res != CURLE_OK) {
+        fs::remove(dest);
+        return Error(Code::DownloadFailed, "libcurl download failed for " + s_url)
+            .detail(curl_easy_strerror(res));
+    }
+
+    if (http_code < 200 || http_code >= 300) {
+        fs::remove(dest);
+        return Error(Code::DownloadFailed, "HTTP status " + std::to_string(http_code) + " for " + s_url);
+    }
+
     return Result<void>();
 }
 

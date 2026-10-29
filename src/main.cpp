@@ -91,6 +91,8 @@ int main(int argc, char* argv[]) {
         return commands::run_lang(bin_name, sub_args);
     } else if (cmd == "list" || cmd == "ls") {
         return commands::run_list(bin_name);
+    } else if (cmd == "list-remote" || cmd == "ls-remote") {
+        return commands::run_list_remote(bin_name, sub_args);
     } else if (cmd == "current") {
         return commands::run_current(bin_name);
     } else if (cmd == "which") {

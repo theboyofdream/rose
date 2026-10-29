@@ -7,6 +7,7 @@
 namespace rose::commands {
 
 int run_list(std::string_view bin_name);
+int run_list_remote(std::string_view bin_name, const std::vector<std::string>& args);
 int run_current(std::string_view bin_name);
 int run_version(std::string_view bin_name);
 int run_lang(std::string_view bin_name, const std::vector<std::string>& args);

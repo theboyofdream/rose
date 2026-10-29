@@ -1040,3 +1040,18 @@ Implemented Phase 2 modules in C++17:
 - Makefile updated with C compilation rule for `miniz.c` and linked libraries.
 - Added unit tests in `tests/test_core.cpp` for BCrypt SHA-256 and zip extraction.
 - Verified test suite: all 7 unit tests pass cleanly under `make test`.
+
+2026-10-29 15:00
+Feature: Implement Phase 3 specs, index cache, list-remote, and libcurl networking
+
+- Switched HTTP networking in `src/common/net.cpp` to use `libcurl` per user request.
+- Vendored `libcurl` headers and libraries in `vendor/curl/`.
+- Target spec parsing (`src/runtimes/spec.hpp`, `src/runtimes/spec.cpp`):
+  - TargetSpec grammar (`<runtime>@<spec>`, bare runtime, bare spec implying Node).
+  - Version spec matcher and resolver (`Major`, `Minor`, `Patch`, `Lts`, `LtsLatest`, `Latest`).
+- Remote index caching (`src/runtimes/index_cache.hpp`, `src/runtimes/index_cache.cpp`):
+  - 24-hour cache freshness window under `<ROSE_HOME>/cache/`.
+  - Remote index querying via libcurl for Node, Bun, and Deno.
+  - Stale cache fallback for offline resilience.
+- Added `run_list_remote` command (`rose list-remote [spec]`).
+- Added `test_specs` in `tests/test_core.cpp`. Verified all 8 unit tests pass with `make test`. Rebuilt `rose.exe`.

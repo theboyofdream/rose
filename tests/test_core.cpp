@@ -6,6 +6,7 @@
 #include "common/errors.hpp"
 #include "intl/intl.hpp"
 #include "runtimes/model.hpp"
+#include "runtimes/spec.hpp"
 #include <miniz/miniz.h>
 #include <fstream>
 
@@ -154,6 +155,47 @@ void test_fs() {
     std::cout << "[PASS] test_fs (Miniz Archive Unpack)\n";
 }
 
+void test_specs() {
+    auto t1 = TargetSpec::parse("node@20");
+    assert(t1.ok());
+    assert(t1.value().runtime == Runtime::Node);
+    assert(t1.value().spec.kind == SpecKind::Major);
+    assert(t1.value().spec.major == 20);
+
+    auto t2 = TargetSpec::parse("bun@1.2");
+    assert(t2.ok());
+    assert(t2.value().runtime == Runtime::Bun);
+    assert(t2.value().spec.kind == SpecKind::Minor);
+    assert(t2.value().spec.major == 1 && t2.value().spec.minor == 2);
+
+    auto t3 = TargetSpec::parse("deno");
+    assert(t3.ok());
+    assert(t3.value().runtime == Runtime::Deno);
+    assert(t3.value().bare_runtime == true);
+
+    auto t4 = TargetSpec::parse("pnpm@9");
+    assert(!t4.ok());
+    assert(t4.error().code() == Code::InvalidSpec);
+
+    std::vector<IndexEntry> entries = {
+        {"v20.11.1", std::nullopt, "2024-01-01", {}},
+        {"v20.10.0", "Iron", "2023-11-01", {}},
+        {"v18.19.0", "Hydrogen", "2023-10-01", {}},
+    };
+
+    auto resolved_maj = resolve_version(t1.value().spec, entries, true);
+    assert(resolved_maj.has_value());
+    assert(*resolved_maj == "20.11.1");
+
+    auto lts_spec = Spec::parse("lts/iron");
+    assert(lts_spec.ok());
+    auto resolved_lts = resolve_version(lts_spec.value(), entries, true);
+    assert(resolved_lts.has_value());
+    assert(*resolved_lts == "20.10.0");
+
+    std::cout << "[PASS] test_specs (TargetSpec & Resolver)\n";
+}
+
 int main() {
     std::cout << "Running Rose C++17 unit tests...\n";
     test_paths();
@@ -163,6 +205,7 @@ int main() {
     test_errors();
     test_intl();
     test_runtimes();
+    test_specs();
     std::cout << "All unit tests passed successfully!\n";
     return 0;
 }

@@ -4,3 +4,4 @@ Cargo.lock.bak
 *.tmp
 /test_runner.exe
 *.o
+*.dll

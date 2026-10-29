@@ -2,6 +2,8 @@
 #include "constants.hpp"
 #include "intl/intl.hpp"
 #include "runtimes/model.hpp"
+#include "runtimes/spec.hpp"
+#include "runtimes/index_cache.hpp"
 #include "common/paths.hpp"
 
 #include <iostream>
@@ -22,6 +24,66 @@ int run_list(std::string_view bin_name) {
             }
         }
     }
+    return 0;
+}
+
+int run_list_remote(std::string_view bin_name, const std::vector<std::string>& args) {
+    (void)bin_name;
+    Runtime target_rt = Runtime::Node;
+    std::optional<Spec> filter_spec;
+
+    if (!args.empty()) {
+        auto parsed = TargetSpec::parse(args[0]);
+        if (!parsed.ok()) {
+            std::cerr << parsed.error();
+            return 1;
+        }
+        target_rt = parsed.value().runtime;
+        if (!parsed.value().bare_runtime) {
+            filter_spec = parsed.value().spec;
+        }
+    }
+
+    std::vector<Runtime> runtimes_to_check;
+    if (args.empty()) {
+        runtimes_to_check = {Runtime::Node, Runtime::Bun, Runtime::Deno};
+    } else {
+        runtimes_to_check = {target_rt};
+    }
+
+    for (Runtime r : runtimes_to_check) {
+        std::cout << runtime_name(r) << " (remote versions):\n";
+        auto index_res = index_cache::get_index(r);
+        if (!index_res.ok()) {
+            std::cerr << index_res.error();
+            continue;
+        }
+
+        const auto& entries = index_res.value();
+        size_t shown = 0;
+        const size_t max_display = (filter_spec.has_value()) ? 50 : 15;
+
+        for (const auto& entry : entries) {
+            if (shown >= max_display) break;
+
+            if (filter_spec.has_value()) {
+                auto resolved = resolve_version(*filter_spec, {entry}, r == Runtime::Node);
+                if (!resolved.has_value()) continue;
+            }
+
+            std::cout << "  " << entry.version;
+            if (entry.lts.has_value()) {
+                std::cout << " (LTS: " << *entry.lts << ")";
+            }
+            std::cout << "\n";
+            shown++;
+        }
+
+        if (shown == 0) {
+            std::cout << "  (no matching remote versions found)\n";
+        }
+    }
+
     return 0;
 }
 
