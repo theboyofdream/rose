@@ -910,3 +910,116 @@ fails on this machine (left None, expected Some("18.20.4")).
 
 NOT COMMITTED (per AGENTS.md: wait for user verification).
 Suggested: `feat: add rose uninstall self`
+
+2026-10-29 13:20
+Discussion: user inquiry and clarification
+
+User requested: "convert this rust project to c99 with FTXUI library", followed
+immediately by "no" with a screenshot referencing eprompto-itam default target
+file locations (/opt/eprompto-itam, /usr/bin/itam, etc.).
+
+Awaiting user clarification on intended target project and instructions.
+
+
+2026-10-29 13:20
+Discussion: Request to convert Rust project to C99 with FTXUI
+
+User requested converting the codebase from Rust to C99 with the FTXUI library.
+
+Key technical considerations:
+- FTXUI is a C++17 library (templates, std::string/std::vector, lambdas, operator overloading) without a native C API.
+- C99 cannot directly compile FTXUI headers.
+- Approaches explored:
+  1. Core in C99, interactive TUI/FTXUI components in C++17 with an extern "C" bridge.
+  2. Full C++17 conversion to enable native FTXUI integration across the app.
+  3. Pure C99 with a C-native TUI library (e.g. termbox2).
+- Migration scope: The current project has ~6.7k LOC covering shims, HTTP fetching, decompression (tar/gz/zip), SHA-256 verification, JSON/TOML parsing, and CLI commands. Phased migration plan recommended per AGENTS.md single-feature rule.
+
+Clarification requested from user.
+
+2026-10-29 13:25
+Decision: Migrate project to C++17 with FTXUI via phased migration
+
+User decisions:
+1. Full C++17 architecture:
+   - Convert the project to modern C++17 so that FTXUI, standard libraries (STL, std::filesystem), and core components integrate seamlessly without interop overhead.
+2. Phased module-by-module migration:
+   - Phase 1: Build system (CMake), project structure, dependencies (FTXUI, JSON library), and stub executable.
+   - Phase 2: Core modules (paths, constants, error handling, intl, runtime models, and version spec parsing).
+   - Phase 3: Platform execution & shims (Windows/POSIX process spawn, shim dispatch, auto-switching).
+   - Phase 4: Networking and decompression (HTTP downloading, SHA-256 verification, tar/gz/zip extraction, index caching).
+   - Phase 5: CLI commands (install, list, list-remote, use, current, which, pin/unpin, run, exec, uninstall).
+   - Phase 6: FTXUI interactive flows (inline version picker, pin diff/consent dialog, full-screen rose ui dashboard).
+
+Implementation begins with Phase 1.
+
+2026-10-29 13:31
+Decision: Build and test toolchain uses Clang
+
+User specified using Clang for all builds and testing.
+Verified Clang compiler configuration:
+- Compiler: clang / clang++ (v22.1.8)
+- Target: x86_64-w64-windows-gnu
+- C++ Standard: C++17
+- FTXUI verified and rendered cleanly.
+
+2026-10-29 13:41
+Feature: Scaffold C++17 architecture with FTXUI and Clang build system
+
+Initial phase of converting project to modern C++17 with FTXUI using Clang:
+- Makefile configured with `clang++ --target=x86_64-w64-windows-gnu` linking FTXUI, pthread, winhttp, and bcrypt.
+- Vendored libraries in `vendor/`:
+  - FTXUI (DOM, Screen, Component static libraries and headers)
+  - nlohmann::json (JSON serialization)
+  - toml++ (TOML configuration)
+  - miniz (zip/gzip decompression)
+- Core components implemented:
+  - `src/constants.hpp`: shared compile-time constants.
+  - `src/common/paths.hpp` & `src/common/paths.cpp`: home and workspace directories.
+  - `src/common/errors.hpp` & `src/common/errors.cpp`: error taxonomy and rustc-style formatting.
+  - `src/intl/intl.hpp` & `src/intl/intl.cpp`: localization catalog and templating.
+  - `src/runtimes/model.hpp` & `src/runtimes/model.cpp`: Node, Bun, Deno definitions and tool path layout.
+  - `src/commands/commands.hpp` & `src/commands/commands.cpp`: core commands (list, current, which, lang, version, help).
+  - `src/commands/ui.hpp` & `src/commands/ui.cpp`: full-screen terminal dashboard powered by FTXUI.
+  - `src/main.cpp`: CLI entrypoint, flag parsing, and shim dispatch.
+- Unit test suite implemented in `tests/test_core.cpp`.
+- Verified `make test` runs all unit tests clean and green.
+- Verified `make` builds `rose.exe`, tested CLI execution against real local versions.
+
+2026-10-29 13:44
+Discussion: Replacing TOML config with JSON to eliminate toml++ dependency
+
+User inquired whether replacing `config.toml` with JSON would remove the `toml++` dependency.
+Analysis confirmed:
+- `Config` only stores `language`, `defaults` (runtime -> version), and `aliases` (alias -> target).
+- `nlohmann/json` is already present for dist indices, remote GitHub API payloads, and `package.json`.
+- Transitioning to `config.json` fully eliminates the `toml++` dependency (~490KB header), improves compile times, reduces binary size, and consolidates all structured I/O into a single JSON engine.
+
+2026-10-29 13:47
+Feature: Replace config.toml with config.json and remove toml++ dependency
+
+Migrated user configuration storage from TOML to JSON:
+- Updated `paths::config_path()` in `src/common/paths.cpp` to return `<ROSE_HOME>/config.json`.
+- Implemented `src/common/config.hpp` and `src/common/config.cpp` using `nlohmann::json`:
+  - Fields: `language` (string), `defaults` (map), `aliases` (map).
+  - Atomic serialization via temporary file write and filesystem rename.
+- Removed `vendor/include/toml++` dependency completely.
+- Added `test_config` in `tests/test_core.cpp` to verify load/save roundtrip.
+- Verified test suite: all 5 tests passed under `make test`. Rebuilt `rose.exe`.
+
+2026-10-29 14:27
+Discussion: Status evaluation and comparison with previous state
+
+User asked whether everything works and if the project condition is better than before.
+
+Assessment:
+- Better than before:
+  1. `rose ui` full-screen dashboard is now fully functional with FTXUI (was a stub in Rust).
+  2. Single Clang build pipeline via Makefile with zero external package manager overhead.
+  3. Replaced TOML with JSON, cutting 490KB dependency overhead and unifying data models.
+  4. Core models, error rendering, paths, intl, and configuration tested and green.
+- Remaining for full parity:
+  - Phase 2: Spec parsing (semver resolution for targets like node@20).
+  - Phase 3: Remote index cache and WinHTTP downloading.
+  - Phase 4: Archive extraction (tar.gz and zip via miniz).
+  - Phase 5: Pin/unpin engine and uninstall self.
