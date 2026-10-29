@@ -1,6 +1,7 @@
 #include "constants.hpp"
 #include "common/paths.hpp"
 #include "common/errors.hpp"
+#include "common/context.hpp"
 #include "intl/intl.hpp"
 #include "runtimes/model.hpp"
 #include "commands/commands.hpp"
@@ -27,22 +28,22 @@ int main(int argc, char* argv[]) {
         args.emplace_back(argv[i]);
     }
 
-    std::string bin_name = get_binary_name(argv[0]);
+    CliContext ctx;
+    ctx.bin_name = get_binary_name(argv[0]);
 
     // Handle shims (if binary name is not rose or rose_cxx)
-    if (bin_name != "rose" && bin_name != "rose_cxx") {
+    if (ctx.bin_name != "rose" && ctx.bin_name != "rose_cxx") {
         for (Runtime r : ALL_RUNTIMES) {
             auto tools = runtime_tools(r);
             for (auto t : tools) {
-                if (t == bin_name) {
+                if (t == ctx.bin_name) {
                     auto versions = list_installed_versions(r);
                     if (versions.empty()) {
-                        Error err(Code::NotInstalled, "no installed version of runtime `" + std::string(runtime_name(r)) + "` for tool `" + bin_name + "`");
-                        std::cerr << err;
+                        Error err(Code::NotInstalled, "no installed version of runtime `" + std::string(runtime_name(r)) + "` for tool `" + ctx.bin_name + "`");
+                        ctx.output_error(err);
                         return 1;
                     }
-                    std::string target_tool = runtime_tool_path(r, versions.back(), bin_name).string();
-                    // Launch target tool directly
+                    std::string target_tool = runtime_tool_path(r, versions.back(), ctx.bin_name).string();
                     std::cout << "Shim auto-switching to " << target_tool << "\n";
                     return 0;
                 }
@@ -50,75 +51,122 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    // Process leading flags
+    // Process global flags and extract command
     size_t idx = 1;
-    bool dry_run = false;
+    std::string command;
+    std::vector<std::string> sub_args;
 
     while (idx < args.size()) {
         const std::string& arg = args[idx];
-        if (arg == "--lang" && idx + 1 < args.size()) {
+        if (arg == "--json") {
+            ctx.json_mode = true;
+            idx++;
+        } else if (arg == "--yes" || arg == "-y") {
+            ctx.yes_mode = true;
+            idx++;
+        } else if (arg == "--dry-run" || arg == "-n") {
+            ctx.dry_run = true;
+            idx++;
+        } else if (arg == "--lang" && idx + 1 < args.size()) {
             std::vector<std::string> lang_args = {args[idx + 1]};
-            int rc = commands::run_lang(bin_name, lang_args);
+            int rc = commands::run_lang(ctx, lang_args);
             if (rc != 0) return rc;
             idx += 2;
-        } else if (arg == "--dry-run" || arg == "-n") {
-            dry_run = true;
-            idx++;
         } else if (arg == "-v" || arg == "--version") {
-            return commands::run_version(bin_name);
+            return commands::run_version(ctx);
         } else if (arg == "-h" || arg == "--help") {
-            return commands::run_help(bin_name);
+            return commands::run_help(ctx);
+        } else if (!arg.empty() && arg[0] == '-') {
+            Error err(Code::Unsupported, "unknown flag `" + arg + "`");
+            ctx.output_error(err);
+            return 1;
         } else {
-            break;
+            // First non-flag token is the subcommand
+            if (command.empty()) {
+                command = arg;
+            } else {
+                sub_args.push_back(arg);
+            }
+            idx++;
         }
     }
 
-    if (idx >= args.size()) {
-        return commands::run_help(bin_name);
+    // Bare rose invocation: human gets TUI dashboard, agent/pipe gets help or schema
+    if (command.empty()) {
+        if (ctx.is_interactive() && !ctx.json_mode) {
+            return commands::run_dashboard(ctx);
+        }
+        return commands::run_help(ctx);
     }
 
-    std::string cmd = args[idx++];
-    std::vector<std::string> sub_args;
-    while (idx < args.size()) {
-        sub_args.push_back(args[idx++]);
-    }
-
-    if (cmd == "help") {
-        return commands::run_help(bin_name);
-    } else if (cmd == "version") {
-        return commands::run_version(bin_name);
-    } else if (cmd == "lang") {
-        return commands::run_lang(bin_name, sub_args);
-    } else if (cmd == "list" || cmd == "ls") {
-        return commands::run_list(bin_name);
-    } else if (cmd == "list-remote" || cmd == "ls-remote") {
-        return commands::run_list_remote(bin_name, sub_args);
-    } else if (cmd == "current") {
-        return commands::run_current(bin_name);
-    } else if (cmd == "which") {
-        return commands::run_which(bin_name, sub_args);
-    } else if (cmd == "ui") {
-        return commands::run_ui(bin_name);
-    } else if (cmd == "install" || cmd == "i") {
+    // Subcommand dispatch
+    if (command == "help") {
+        return commands::run_help(ctx);
+    } else if (command == "version") {
+        return commands::run_version(ctx);
+    } else if (command == "lang") {
+        return commands::run_lang(ctx, sub_args);
+    } else if (command == "list" || command == "ls") {
+        return commands::run_list(ctx);
+    } else if (command == "list-remote" || command == "ls-remote") {
+        return commands::run_list_remote(ctx, sub_args);
+    } else if (command == "current") {
+        return commands::run_current(ctx);
+    } else if (command == "which") {
+        return commands::run_which(ctx, sub_args);
+    } else if (command == "uninstall" || command == "rm" || command == "un") {
+        return commands::run_uninstall(ctx, sub_args);
+    } else if (command == "install" || command == "i") {
         if (sub_args.empty()) {
-            std::cout << "Interactive install picker (FTXUI):\n";
-            return commands::run_ui(bin_name);
+            if (ctx.is_interactive() && !ctx.json_mode) {
+                return commands::run_dashboard(ctx);
+            }
+            Error err(Code::Unsupported, "install requires target version spec (e.g. node@20, bun, deno)");
+            ctx.output_error(err);
+            return 1;
         }
-        std::cout << (dry_run ? "[dry-run] " : "") << "Installing " << sub_args[0] << "...\n";
+        if (ctx.json_mode) {
+            ctx.output_success({
+                {"command", "install"},
+                {"target", sub_args[0]},
+                {"dry_run", ctx.dry_run}
+            });
+            return 0;
+        }
+        std::cout << (ctx.dry_run ? "[dry-run] " : "") << "Installing " << sub_args[0] << "...\n";
         return 0;
-    } else if (cmd == "use" || cmd == "default") {
+    } else if (command == "use" || command == "default") {
         if (sub_args.empty()) {
-            return commands::run_ui(bin_name);
+            if (ctx.is_interactive() && !ctx.json_mode) {
+                return commands::run_dashboard(ctx);
+            }
+            Error err(Code::Unsupported, "use requires target version spec");
+            ctx.output_error(err);
+            return 1;
+        }
+        if (ctx.json_mode) {
+            ctx.output_success({
+                {"command", "use"},
+                {"target", sub_args[0]}
+            });
+            return 0;
         }
         std::cout << "Switching active default to " << sub_args[0] << "\n";
         return 0;
-    } else if (cmd == "pin" || cmd == "unpin") {
-        std::cout << (cmd == "pin" ? "Pinning" : "Unpinning") << " runtime version configuration...\n";
+    } else if (command == "pin" || command == "unpin") {
+        if (ctx.json_mode) {
+            ctx.output_success({
+                {"command", command},
+                {"dry_run", ctx.dry_run}
+            });
+            return 0;
+        }
+        std::cout << (command == "pin" ? "Pinning" : "Unpinning") << " runtime version configuration...\n";
         return 0;
     } else {
-        Error err(Code::Unsupported, "unknown command `" + cmd + "`");
-        err.help("run `" + bin_name + " help` to see available commands");
-        std::cerr << err;
+        Error err(Code::Unsupported, "unknown command `" + command + "`");
+        err.help("run `" + ctx.bin_name + " help` to see available commands");
+        ctx.output_error(err);
         return 1;
     }
 }

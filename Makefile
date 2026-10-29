@@ -2,11 +2,20 @@ CXX := clang++
 CC := clang
 TARGET := --target=x86_64-w64-windows-gnu
 
-CXXFLAGS = $(TARGET) -std=c++17 -Wall -Wextra -O2 -Isrc -Ivendor/ftxui/include -Ivendor/include -Ivendor/curl/include
+ifeq ($(NO_TUI), 1)
+    TUI_FLAGS := -DROSE_NO_TUI
+    TUI_LIBS :=
+else
+    TUI_FLAGS := -Ivendor/ftxui/include
+    TUI_LIBS := -Lvendor/ftxui/lib -lftxui-component -lftxui-dom -lftxui-screen
+endif
+
+CXXFLAGS = $(TARGET) -std=c++17 -Wall -Wextra -O2 -Isrc -Ivendor/include -Ivendor/curl/include $(TUI_FLAGS)
 CFLAGS = $(TARGET) -O2 -Ivendor/include
-LDFLAGS := -Lvendor/ftxui/lib -Lvendor/curl/lib -lftxui-component -lftxui-dom -lftxui-screen -lpthread -lcurl -lbcrypt
+LDFLAGS := -Lvendor/curl/lib $(TUI_LIBS) -lpthread -lcurl -lbcrypt
 
 SRCS = src/main.cpp \
+       src/common/context.cpp \
        src/common/paths.cpp \
        src/common/config.cpp \
        src/common/checksum.cpp \
@@ -20,7 +29,8 @@ SRCS = src/main.cpp \
        src/commands/commands.cpp \
        src/commands/ui.cpp
 
-LIB_SRCS = src/common/paths.cpp \
+LIB_SRCS = src/common/context.cpp \
+           src/common/paths.cpp \
            src/common/config.cpp \
            src/common/checksum.cpp \
            src/common/net.cpp \
@@ -49,4 +59,8 @@ test: test_runner.exe
 test_runner.exe: $(TEST_SRCS) miniz.o
 	$(CXX) $(CXXFLAGS) $(TEST_SRCS) miniz.o $(LDFLAGS) -o $@
 
-.PHONY: all test
+.PHONY: all test clean
+
+clean:
+	rm -f rose.exe test_runner.exe miniz.o
+

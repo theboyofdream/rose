@@ -4,6 +4,7 @@
 #include "common/checksum.hpp"
 #include "common/fs.hpp"
 #include "common/errors.hpp"
+#include "common/context.hpp"
 #include "intl/intl.hpp"
 #include "runtimes/model.hpp"
 #include "runtimes/spec.hpp"
@@ -196,6 +197,24 @@ void test_specs() {
     std::cout << "[PASS] test_specs (TargetSpec & Resolver)\n";
 }
 
+void test_context() {
+    CliContext ctx;
+    ctx.yes_mode = true;
+    auto yes_res = ctx.confirm("Delete directory?");
+    assert(yes_res.ok());
+    assert(yes_res.value() == true);
+
+    // In JSON mode without --yes, confirm must safely fail with error instead of hanging/prompting
+    CliContext ctx_json;
+    ctx_json.json_mode = true;
+    ctx_json.yes_mode = false;
+    auto prompt_res = ctx_json.confirm("Delete directory?");
+    assert(!prompt_res.ok());
+    assert(prompt_res.error().code() == Code::Unsupported);
+
+    std::cout << "[PASS] test_context (Agent-friendly noninteractive & confirmation)\n";
+}
+
 int main() {
     std::cout << "Running Rose C++17 unit tests...\n";
     test_paths();
@@ -206,6 +225,7 @@ int main() {
     test_intl();
     test_runtimes();
     test_specs();
+    test_context();
     std::cout << "All unit tests passed successfully!\n";
     return 0;
 }

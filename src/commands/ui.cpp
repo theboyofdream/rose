@@ -1,8 +1,11 @@
 #include "commands/ui.hpp"
+#include "commands/commands.hpp"
 #include "constants.hpp"
 #include "common/paths.hpp"
 #include "runtimes/model.hpp"
 #include "intl/intl.hpp"
+
+#ifndef ROSE_NO_TUI
 
 #include <ftxui/dom/elements.hpp>
 #include <ftxui/screen/screen.hpp>
@@ -15,8 +18,8 @@
 
 namespace rose::commands {
 
-int run_ui(std::string_view bin_name) {
-    (void)bin_name;
+int run_dashboard(const CliContext& ctx) {
+    (void)ctx;
     using namespace ftxui;
 
     auto screen = ScreenInteractive::Fullscreen();
@@ -114,3 +117,15 @@ int run_ui(std::string_view bin_name) {
 }
 
 } // namespace rose::commands
+
+#else
+
+namespace rose::commands {
+
+int run_dashboard(const CliContext& ctx) {
+    return run_help(ctx);
+}
+
+} // namespace rose::commands
+
+#endif

@@ -1,9 +1,9 @@
 #pragma once
 
-#include <string_view>
+#include "common/context.hpp"
 
 namespace rose::commands {
 
-int run_ui(std::string_view bin_name);
+int run_dashboard(const CliContext& ctx);
 
 } // namespace rose::commands

@@ -1055,3 +1055,64 @@ Feature: Implement Phase 3 specs, index cache, list-remote, and libcurl networki
   - Stale cache fallback for offline resilience.
 - Added `run_list_remote` command (`rose list-remote [spec]`).
 - Added `test_specs` in `tests/test_core.cpp`. Verified all 8 unit tests pass with `make test`. Rebuilt `rose.exe`.
+
+2026-10-29 15:10
+Discussion: User retention of Rust files, uninstall aliases, and UI command rationale
+
+- Retained all existing Rust files per user request.
+- Implemented `un` alias alongside `uninstall` and `rm`:
+  - Added `run_uninstall` supporting `self` and version targets with dry-run support.
+  - Updated CLI command map and help text.
+- Explained rationale behind `rose ui`:
+  - Opt-in full-screen TUI dashboard implemented with FTXUI to view installed versions, defaults, and directory status interactively without replacing text-first CLI workflows.
+- Strictly noted user instruction: Do not commit unless explicitly approved.
+
+2026-10-29 15:20
+Architecture: Agent-friendly redesign and interactive dashboard default
+
+Decision: Redesign architecture to be human-friendly by default, agent-friendly by design:
+1. Removed `rose ui` command. Bare `rose` in an interactive TTY launches the FTXUI dashboard automatically.
+2. In non-interactive terminals or when piped/scripted, bare `rose` outputs help/usage safely without hanging.
+3. Added `--json` flag across all commands for machine-parseable stdout.
+4. Added `--yes` / `-y` flag to bypass interactive confirmation prompts.
+5. Strict non-interactive policy: Never prompt in non-TTY mode; operations requiring consent without `--yes` fail immediately with a structured error.
+6. Real-time NDJSON event streaming on `stderr` for progress tracking (downloads, decompression, extraction).
+7. Maintained unified core logic between CLI commands and TUI components.
+8. Made FTXUI optional at compile time via `ROSE_NO_TUI` preprocessor flag.
+
+2026-10-29 15:21
+Decision: Agent-friendly JSON envelope and non-interactive fallbacks
+
+User decisions:
+- JSON mode envelope:
+  - Success: `{"success": true, "data": ...}` on stdout.
+  - Failure: `{"success": false, "error": {"code": "ROSE-Exxxx", "message": "...", "details": [...]}}` on stdout.
+- Bare `rose` execution:
+  - Interactive terminal (TTY): Launches full-screen FTXUI dashboard automatically.
+  - Non-interactive terminal (CI/pipe): Prints `rose help` (or schema in `--json` mode), never hanging or prompting.
+- Optional TUI build target: `make NO_TUI=1` compiles lightweight headless binary without FTXUI.
+
+2026-10-29 15:30
+Implementation: Agent-friendly context, clean target, and verification
+
+- Completed implementation of `src/common/context.hpp` and `src/common/context.cpp` (`CliContext`).
+- Added `clean` target to `Makefile` to safely remove build artifacts.
+- Verified headless build via `make NO_TUI=1`: compiled `rose.exe` cleanly with `-DROSE_NO_TUI` and without linking FTXUI.
+- Rebuilt full interactive version and executed test suite `make test`: all 9 unit tests passed.
+- Smoke-tested CLI commands in agent/JSON mode:
+  - `rose --json list` -> returns JSON envelope with runtime versions.
+  - `rose --json current` -> returns configured defaults.
+  - `rose un --dry-run self` -> verifies `un` alias with dry-run output.
+  - `rose --json un --dry-run self` -> returns dry-run JSON envelope.
+  - Bare `rose` in non-interactive mode outputs help without prompting or hanging.
+- Awaiting user instruction before creating git commit per AGENTS.md.
+
+2026-10-29 10:05
+Committed: Agent-friendly CLI context, default TUI dashboard, un alias, and NO_TUI build
+
+User approved commit.
+- Created CliContext in src/common/context.{hpp,cpp} with support for --json, --yes, non-interactive fail-safe detection, and NDJSON streaming on stderr.
+- Removed `rose ui` command and made bare `rose` launch FTXUI dashboard by default in interactive TTYs.
+- Added `un` alias to uninstall command alongside `rm`.
+- Added `NO_TUI=1` flag to Makefile for optional headless builds.
+- Added `test_context` unit test, bringing test suite to 9 passing tests.
