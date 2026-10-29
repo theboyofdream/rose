@@ -1,9 +1,13 @@
 #include "constants.hpp"
 #include "common/paths.hpp"
 #include "common/config.hpp"
+#include "common/checksum.hpp"
+#include "common/fs.hpp"
 #include "common/errors.hpp"
 #include "intl/intl.hpp"
 #include "runtimes/model.hpp"
+#include <miniz/miniz.h>
+#include <fstream>
 
 #include <cassert>
 #include <iostream>
@@ -101,10 +105,61 @@ void test_config() {
     std::cout << "[PASS] test_config (JSON)\n";
 }
 
+void test_checksum() {
+    std::string text = "hello world";
+    auto hash_res = checksum::sha256_bytes(text.data(), text.size());
+    assert(hash_res.ok());
+    assert(hash_res.value() == "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9");
+
+    auto tmp = std::filesystem::temp_directory_path() / "rose_sha_test.txt";
+    {
+        std::ofstream out(tmp, std::ios::binary);
+        out << "hello world";
+    }
+
+    auto file_res = checksum::sha256_file(tmp);
+    assert(file_res.ok());
+    assert(file_res.value() == "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9");
+
+    std::string shasums = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9  rose_sha_test.txt\n";
+    auto verify_ok = checksum::verify_node_style(tmp, "rose_sha_test.txt", shasums);
+    assert(verify_ok.ok());
+
+    std::filesystem::remove(tmp);
+    std::cout << "[PASS] test_checksum (BCrypt SHA256)\n";
+}
+
+void test_fs() {
+    auto tmp_zip = std::filesystem::temp_directory_path() / "rose_test_archive.zip";
+    auto tmp_out = std::filesystem::temp_directory_path() / "rose_test_extracted";
+    std::filesystem::remove(tmp_zip);
+    std::filesystem::remove_all(tmp_out);
+
+    // Create a zip with miniz
+    mz_zip_archive zip;
+    memset(&zip, 0, sizeof(zip));
+    assert(mz_zip_writer_init_file(&zip, tmp_zip.string().c_str(), 0));
+    const char* sample_content = "Hello from inside zip archive";
+    assert(mz_zip_writer_add_mem(&zip, "pkg/sample.txt", sample_content, strlen(sample_content), MZ_DEFAULT_COMPRESSION));
+    assert(mz_zip_writer_finalize_archive(&zip));
+    assert(mz_zip_writer_end(&zip));
+
+    assert(fs_util::is_zip(tmp_zip));
+    auto unpack_res = fs_util::unpack_zip(tmp_zip, tmp_out);
+    assert(unpack_res.ok());
+    assert(std::filesystem::exists(tmp_out / "pkg" / "sample.txt"));
+
+    std::filesystem::remove(tmp_zip);
+    std::filesystem::remove_all(tmp_out);
+    std::cout << "[PASS] test_fs (Miniz Archive Unpack)\n";
+}
+
 int main() {
     std::cout << "Running Rose C++17 unit tests...\n";
     test_paths();
     test_config();
+    test_checksum();
+    test_fs();
     test_errors();
     test_intl();
     test_runtimes();

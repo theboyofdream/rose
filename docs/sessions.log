@@ -1023,3 +1023,20 @@ Assessment:
   - Phase 3: Remote index cache and WinHTTP downloading.
   - Phase 4: Archive extraction (tar.gz and zip via miniz).
   - Phase 5: Pin/unpin engine and uninstall self.
+
+2026-10-29 14:40
+Feature: Implement Phase 2 networking, checksums, and archive decompression
+
+Implemented Phase 2 modules in C++17:
+- Checksums (`src/common/checksum.hpp`, `src/common/checksum.cpp`):
+  - SHA-256 calculation for byte buffers and files using Windows BCrypt (`BCryptCreateHash`, `BCryptHashData`, `BCryptFinishHash`).
+  - Node/Bun `SHASUMS256.txt` verification (`verify_node_style`) with automatic cleanup of corrupt files.
+- Networking (`src/common/net.hpp`, `src/common/net.cpp`):
+  - Native WinHTTP client (`fetch_text`, `fetch_json`, `download_to`).
+  - Automatic redirect handling and timeouts.
+- File System & Archive Extraction (`src/common/fs.hpp`, `src/common/fs.cpp`):
+  - Zip decompression with path traversal guard (`..` rejection) using `miniz`.
+  - Tar.gz decompression using `miniz` inflate and tar header parsing.
+- Makefile updated with C compilation rule for `miniz.c` and linked libraries.
+- Added unit tests in `tests/test_core.cpp` for BCrypt SHA-256 and zip extraction.
+- Verified test suite: all 7 unit tests pass cleanly under `make test`.

@@ -9,6 +9,9 @@ LDFLAGS := -Lvendor/ftxui/lib -lftxui-component -lftxui-dom -lftxui-screen -lpth
 SRCS = src/main.cpp \
        src/common/paths.cpp \
        src/common/config.cpp \
+       src/common/checksum.cpp \
+       src/common/net.cpp \
+       src/common/fs.cpp \
        src/common/errors.cpp \
        src/intl/intl.cpp \
        src/runtimes/model.cpp \
@@ -17,6 +20,9 @@ SRCS = src/main.cpp \
 
 LIB_SRCS = src/common/paths.cpp \
            src/common/config.cpp \
+           src/common/checksum.cpp \
+           src/common/net.cpp \
+           src/common/fs.cpp \
            src/common/errors.cpp \
            src/intl/intl.cpp \
            src/runtimes/model.cpp \
@@ -27,13 +33,16 @@ TEST_SRCS = tests/test_core.cpp $(LIB_SRCS)
 
 all: rose.exe
 
-rose.exe: $(SRCS)
-	$(CXX) $(CXXFLAGS) $(SRCS) $(LDFLAGS) -o $@
+miniz.o: vendor/include/miniz/miniz.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+rose.exe: $(SRCS) miniz.o
+	$(CXX) $(CXXFLAGS) $(SRCS) miniz.o $(LDFLAGS) -o $@
 
 test: test_runner.exe
 	@./test_runner.exe
 
-test_runner.exe: $(TEST_SRCS)
-	$(CXX) $(CXXFLAGS) $(TEST_SRCS) $(LDFLAGS) -o $@
+test_runner.exe: $(TEST_SRCS) miniz.o
+	$(CXX) $(CXXFLAGS) $(TEST_SRCS) miniz.o $(LDFLAGS) -o $@
 
 .PHONY: all test
