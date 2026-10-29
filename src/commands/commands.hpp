@@ -17,6 +17,11 @@ int run_install(const CliContext& ctx, const std::vector<std::string>& args);
 int run_use(const CliContext& ctx, const std::vector<std::string>& args);
 int run_run(const CliContext& ctx, const std::vector<std::string>& args);
 int run_exec(const CliContext& ctx, const std::vector<std::string>& args);
+int run_alias(const CliContext& ctx, const std::vector<std::string>& args);
+int run_unalias(const CliContext& ctx, const std::vector<std::string>& args);
+int run_cache(const CliContext& ctx, const std::vector<std::string>& args);
+int run_setup(const CliContext& ctx, const std::vector<std::string>& args);
+int run_doctor(const CliContext& ctx);
 int run_help(const CliContext& ctx);
 
 } // namespace rose::commands

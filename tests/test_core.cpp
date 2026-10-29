@@ -11,6 +11,8 @@
 #include "runtimes/spec.hpp"
 #include "runtimes/install.hpp"
 #include "runtimes/selection.hpp"
+#include "commands/commands.hpp"
+#include "commands/pin.hpp"
 #include <miniz/miniz.h>
 #include <fstream>
 
@@ -255,6 +257,52 @@ void test_phase4() {
     std::cout << "[PASS] test_phase4 (Installer Plan, Selection, & Process Spawning)\n";
 }
 
+void test_phase5() {
+    CliContext ctx;
+    ctx.json_mode = true;
+    ctx.yes_mode = true;
+
+    // 1. Alias tests
+    int rc_alias = commands::run_alias(ctx, {"test_alias", "20.19.0"});
+    assert(rc_alias == 0);
+    auto cfg = Config::load();
+    assert(cfg.aliases.find("test_alias") != cfg.aliases.end());
+    assert(cfg.aliases["test_alias"] == "20.19.0");
+
+    int rc_unalias = commands::run_unalias(ctx, {"test_alias"});
+    assert(rc_unalias == 0);
+    auto cfg2 = Config::load();
+    assert(cfg2.aliases.find("test_alias") == cfg2.aliases.end());
+
+    // 2. Cache dir test
+    int rc_cache = commands::run_cache(ctx, {"dir"});
+    assert(rc_cache == 0);
+
+    // 3. Pin tests
+    auto tmp_nvmrc = std::filesystem::temp_directory_path() / "rose_test_pin.nvmrc";
+    std::filesystem::remove(tmp_nvmrc);
+
+    int rc_pin = commands::run_pin(ctx, {"node@20.11.1", "--to", tmp_nvmrc.string()});
+    assert(rc_pin == 0);
+    assert(std::filesystem::exists(tmp_nvmrc));
+    {
+        std::ifstream in(tmp_nvmrc);
+        std::string line;
+        std::getline(in, line);
+        assert(line == "20.11.1");
+    }
+
+    int rc_unpin = commands::run_unpin(ctx, {"node", "--to", tmp_nvmrc.string()});
+    assert(rc_unpin == 0);
+    assert(!std::filesystem::exists(tmp_nvmrc));
+
+    // 4. Doctor test
+    int rc_doc = commands::run_doctor(ctx);
+    (void)rc_doc;
+
+    std::cout << "[PASS] test_phase5 (Alias, Cache, Pin/Unpin, Doctor)\n";
+}
+
 int main() {
     std::cout << "Running Rose C++17 unit tests...\n";
     test_paths();
@@ -267,6 +315,7 @@ int main() {
     test_specs();
     test_context();
     test_phase4();
+    test_phase5();
     std::cout << "All unit tests passed successfully!\n";
     return 0;
 }

@@ -1154,4 +1154,47 @@ User approved commit.
 - Standardized log timestamp requirement to ISO 8601 UTC in AGENTS.md.
 - Verified test suite: all 10 tests green.
 
+2026-10-29T10:56:00Z
+Feature: Implement Phase 5 project pinning, aliases, cache management, setup, and doctor
+
+Implemented Phase 5 of the C++17 architecture migration:
+- Project Version Pinning Engine (`src/commands/pin.hpp`, `src/commands/pin.cpp`):
+  - Supported runtimes: Node, Bun, Deno, and package managers (pnpm, yarn, npm).
+  - Target file auto-detection (.nvmrc, .node-version, .bun-version, .deno-version, .tool-versions, package.json).
+  - Explicit file destination override via `--to <file>`.
+  - In-memory diff computation and atomic file writes.
+  - Interactive consent verification with `--yes` non-interactive bypass.
+  - `rose unpin`: targeted version removal and automatic deletion of emptied RC files.
+- Alias Management (`src/commands/commands.hpp`, `src/commands/commands.cpp`):
+  - `rose alias`: list all aliases.
+  - `rose alias <name>`: inspect target for specific alias.
+  - `rose alias <name> <spec>`: create/update alias in `<ROSE_HOME>/config.json`.
+  - `rose unalias <name>`: delete user alias.
+  - Full `--dry-run` and `--json` support.
+- Cache Management (`src/commands/commands.hpp`, `src/commands/commands.cpp`):
+  - `rose cache dir`: print `<ROSE_HOME>/cache` directory path.
+  - `rose cache clean`: delete download archives and cached remote indices, reporting freed item counts and bytes.
+  - Full `--dry-run` and `--json` support.
+- Environment Setup & Shims (`src/commands/commands.hpp`, `src/commands/commands.cpp`):
+  - `rose setup`: deploys shim binaries into `<ROSE_HOME>/bin` for all managed tools (`node`, `npm`, `npx`, `bun`, `bunx`, `deno`).
+  - Verifies presence of `<ROSE_HOME>/bin` on user's PATH and provides diagnostic instructions.
+- Environment Health Diagnostics (`src/commands/commands.hpp`, `src/commands/commands.cpp`):
+  - `rose doctor`: inspects ROSE_HOME writability, checks PATH shim presence and shadowing by foreign runtimes, detects foreign version managers (nvm-windows, Volta, fnm), and summarizes installed runtime versions.
+- Unit Tests (`tests/test_core.cpp`):
+  - Added `test_phase5` covering alias CRUD, cache directory lookup, pin/unpin roundtrip, and doctor diagnostics.
+  - All 11 unit test suites passing clean under `make test`.
+
+2026-10-29T11:41:00Z
+Committed: Phase 5 project pinning, aliases, cache operations, setup, and doctor
+
+User approved commit.
+- Implemented pin and unpin engine for runtime and package manager versions.
+- Implemented alias and unalias commands for custom alias pointers.
+- Implemented cache dir and clean commands.
+- Implemented setup command for deploying shims into <ROSE_HOME>/bin.
+- Implemented doctor command for environment and PATH health checks.
+- Verified test suite: all 11 unit tests green.
+
+
+
 

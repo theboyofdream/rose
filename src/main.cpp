@@ -7,6 +7,7 @@
 #include "intl/intl.hpp"
 #include "runtimes/model.hpp"
 #include "commands/commands.hpp"
+#include "commands/pin.hpp"
 #include "commands/ui.hpp"
 
 #include <iostream>
@@ -156,16 +157,20 @@ int main(int argc, char* argv[]) {
         return commands::run_run(ctx, sub_args);
     } else if (command == "exec") {
         return commands::run_exec(ctx, sub_args);
-    } else if (command == "pin" || command == "unpin") {
-        if (ctx.json_mode) {
-            ctx.output_success({
-                {"command", command},
-                {"dry_run", ctx.dry_run}
-            });
-            return 0;
-        }
-        std::cout << (command == "pin" ? "Pinning" : "Unpinning") << " runtime version configuration...\n";
-        return 0;
+    } else if (command == "alias") {
+        return commands::run_alias(ctx, sub_args);
+    } else if (command == "unalias") {
+        return commands::run_unalias(ctx, sub_args);
+    } else if (command == "cache") {
+        return commands::run_cache(ctx, sub_args);
+    } else if (command == "setup") {
+        return commands::run_setup(ctx, sub_args);
+    } else if (command == "doctor") {
+        return commands::run_doctor(ctx);
+    } else if (command == "pin") {
+        return commands::run_pin(ctx, sub_args);
+    } else if (command == "unpin") {
+        return commands::run_unpin(ctx, sub_args);
     } else {
         Error err(Code::Unsupported, "unknown command `" + command + "`");
         err.help("run `" + ctx.bin_name + " help` to see available commands");

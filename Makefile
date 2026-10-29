@@ -30,6 +30,7 @@ SRCS = src/main.cpp \
        src/runtimes/install.cpp \
        src/runtimes/selection.cpp \
        src/commands/commands.cpp \
+       src/commands/pin.cpp \
        src/commands/ui.cpp
 
 LIB_SRCS = src/common/context.cpp \
@@ -47,6 +48,7 @@ LIB_SRCS = src/common/context.cpp \
            src/runtimes/install.cpp \
            src/runtimes/selection.cpp \
            src/commands/commands.cpp \
+           src/commands/pin.cpp \
            src/commands/ui.cpp
 
 TEST_SRCS = tests/test_core.cpp $(LIB_SRCS)

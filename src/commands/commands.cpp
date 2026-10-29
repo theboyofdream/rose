@@ -10,6 +10,11 @@
 #include "common/process.hpp"
 #include "common/paths.hpp"
 
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 #include <iostream>
 #include <iomanip>
 
@@ -633,6 +638,398 @@ int run_exec(const CliContext& ctx, const std::vector<std::string>& args) {
 
     auto prepend_dirs = runtime_version_path_dirs(rt, version);
     return process::spawn_and_forward(cmd, cmd_args, prepend_dirs);
+}
+
+int run_alias(const CliContext& ctx, const std::vector<std::string>& args) {
+    auto cfg = Config::load();
+    if (args.empty()) {
+        if (ctx.json_mode) {
+            ctx.output_success({{"aliases", cfg.aliases}});
+            return 0;
+        }
+        if (cfg.aliases.empty()) {
+            std::cout << "No aliases configured\n";
+            return 0;
+        }
+        for (const auto& [name, target] : cfg.aliases) {
+            std::cout << name << " -> " << target << "\n";
+        }
+        return 0;
+    }
+
+    if (args.size() == 1) {
+        std::string name = args[0];
+        auto it = cfg.aliases.find(name);
+        if (it == cfg.aliases.end()) {
+            Error err(Code::NotInstalled, "alias `" + name + "` does not exist");
+            err.help("run `rose alias` to list configured aliases");
+            ctx.output_error(err);
+            return 1;
+        }
+        if (ctx.json_mode) {
+            ctx.output_success({{"alias", name}, {"target", it->second}});
+            return 0;
+        }
+        std::cout << name << " -> " << it->second << "\n";
+        return 0;
+    }
+
+    std::string name = args[0];
+    std::string target = args[1];
+
+    if (ctx.dry_run) {
+        std::string old_val = cfg.aliases.count(name) ? cfg.aliases[name] : "(none)";
+        if (ctx.json_mode) {
+            ctx.output_success({{"dry_run", true}, {"alias", name}, {"old_target", old_val}, {"new_target", target}});
+            return 0;
+        }
+        std::cout << "[dry-run] alias " << name << ": " << old_val << " -> " << target << "\n";
+        return 0;
+    }
+
+    cfg.set_alias(name, target);
+    if (!cfg.save()) {
+        Error err(Code::Store, "failed to save updated aliases to " + paths::config_path().string());
+        ctx.output_error(err);
+        return 1;
+    }
+
+    if (ctx.json_mode) {
+        ctx.output_success({{"alias", name}, {"target", target}, {"set", true}});
+        return 0;
+    }
+    std::cout << "Alias " << name << " -> " << target << "\n";
+    return 0;
+}
+
+int run_unalias(const CliContext& ctx, const std::vector<std::string>& args) {
+    if (args.empty()) {
+        Error err(Code::Unsupported, "unalias requires alias name (e.g. `rose unalias default`)");
+        ctx.output_error(err);
+        return 1;
+    }
+
+    std::string name = args[0];
+    auto cfg = Config::load();
+    auto it = cfg.aliases.find(name);
+    if (it == cfg.aliases.end()) {
+        Error err(Code::NotInstalled, "alias `" + name + "` does not exist");
+        ctx.output_error(err);
+        return 1;
+    }
+
+    std::string old_target = it->second;
+
+    if (ctx.dry_run) {
+        if (ctx.json_mode) {
+            ctx.output_success({{"dry_run", true}, {"alias", name}, {"removed_target", old_target}});
+            return 0;
+        }
+        std::cout << "[dry-run] would remove alias " << name << " (" << old_target << ")\n";
+        return 0;
+    }
+
+    cfg.remove_alias(name);
+    if (!cfg.save()) {
+        Error err(Code::Store, "failed to save updated aliases to " + paths::config_path().string());
+        ctx.output_error(err);
+        return 1;
+    }
+
+    if (ctx.json_mode) {
+        ctx.output_success({{"alias", name}, {"unaliased", true}});
+        return 0;
+    }
+
+    std::cout << "Removed alias " << name << "\n";
+    return 0;
+}
+
+int run_cache(const CliContext& ctx, const std::vector<std::string>& args) {
+    if (args.empty() || args[0] == "dir") {
+        if (ctx.json_mode) {
+            ctx.output_success({{"cache_dir", paths::cache_dir().string()}});
+            return 0;
+        }
+        std::cout << paths::cache_dir().string() << "\n";
+        return 0;
+    }
+
+    if (args[0] == "clean") {
+        size_t file_count = 0;
+        uintmax_t total_bytes = 0;
+        std::vector<fs::path> to_delete;
+
+        std::error_code ec;
+        if (fs::exists(paths::dist_dir(), ec)) {
+            for (const auto& entry : fs::recursive_directory_iterator(paths::dist_dir(), ec)) {
+                if (entry.is_regular_file(ec)) {
+                    file_count++;
+                    total_bytes += entry.file_size(ec);
+                }
+            }
+            to_delete.push_back(paths::dist_dir());
+        }
+
+        if (fs::exists(paths::tmp_dir(), ec)) {
+            for (const auto& entry : fs::recursive_directory_iterator(paths::tmp_dir(), ec)) {
+                if (entry.is_regular_file(ec)) {
+                    file_count++;
+                    total_bytes += entry.file_size(ec);
+                }
+            }
+            to_delete.push_back(paths::tmp_dir());
+        }
+
+        if (fs::exists(paths::cache_dir(), ec)) {
+            for (const auto& entry : fs::directory_iterator(paths::cache_dir(), ec)) {
+                if (entry.is_regular_file(ec) && entry.path().extension() == ".json") {
+                    file_count++;
+                    total_bytes += entry.file_size(ec);
+                    to_delete.push_back(entry.path());
+                }
+            }
+        }
+
+        if (ctx.dry_run) {
+            if (ctx.json_mode) {
+                ctx.output_success({{"dry_run", true}, {"items", file_count}, {"bytes", total_bytes}});
+                return 0;
+            }
+            std::cout << "[dry-run] Cache clean would remove " << file_count << " items ("
+                      << (total_bytes / 1024) << " KB)\n";
+            return 0;
+        }
+
+        for (const auto& p : to_delete) {
+            fs::remove_all(p, ec);
+        }
+
+        std::string err;
+        paths::ensure_dir(paths::dist_dir(), &err);
+
+        if (ctx.json_mode) {
+            ctx.output_success({{"cleaned", true}, {"items", file_count}, {"bytes", total_bytes}});
+            return 0;
+        }
+
+        std::cout << "Cleaned download cache (" << file_count << " items, "
+                  << (total_bytes / 1024) << " KB freed)\n";
+        return 0;
+    }
+
+    Error err(Code::Unsupported, "unknown cache operation `" + args[0] + "`");
+    err.help("supported cache operations are `rose cache dir` and `rose cache clean`");
+    ctx.output_error(err);
+    return 1;
+}
+
+int run_setup(const CliContext& ctx, const std::vector<std::string>& args) {
+    (void)args;
+    std::string err;
+    if (!paths::ensure_dir(paths::bin_dir(), &err)) {
+        Error e(Code::Store, "failed to create bin directory: " + paths::bin_dir().string());
+        ctx.output_error(e);
+        return 1;
+    }
+
+    // Determine current executable path on Windows
+    std::filesystem::path current_exe;
+#if defined(_WIN32)
+    wchar_t exe_buf[MAX_PATH];
+    DWORD len = GetModuleFileNameW(NULL, exe_buf, MAX_PATH);
+    if (len > 0) {
+        current_exe = std::filesystem::path(exe_buf);
+    }
+#endif
+    if (current_exe.empty()) {
+        current_exe = fs::current_path() / (ctx.bin_name + ".exe");
+    }
+
+    std::vector<std::string> tools_installed;
+    std::error_code ec;
+
+    for (Runtime r : ALL_RUNTIMES) {
+        for (auto t : runtime_tools(r)) {
+            fs::path target_shim = paths::bin_dir() / (std::string(t) + ".exe");
+            if (ctx.dry_run) {
+                tools_installed.push_back(std::string(t));
+                continue;
+            }
+
+            fs::copy_file(current_exe, target_shim, fs::copy_options::overwrite_existing, ec);
+            if (!ec) {
+                tools_installed.push_back(std::string(t));
+            }
+        }
+    }
+
+    // Check if %ROSE_HOME%\bin is on PATH
+    bool on_path = false;
+    const char* path_env = std::getenv("PATH");
+    if (path_env) {
+        std::string pstr = path_env;
+        std::string bin_str = paths::bin_dir().string();
+        std::string pstr_lower = pstr;
+        std::string bin_str_lower = bin_str;
+        std::transform(pstr_lower.begin(), pstr_lower.end(), pstr_lower.begin(), [](unsigned char c){ return std::tolower(c); });
+        std::transform(bin_str_lower.begin(), bin_str_lower.end(), bin_str_lower.begin(), [](unsigned char c){ return std::tolower(c); });
+        on_path = (pstr_lower.find(bin_str_lower) != std::string::npos);
+    }
+
+    if (ctx.dry_run) {
+        if (ctx.json_mode) {
+            ctx.output_success({
+                {"dry_run", true},
+                {"bin_dir", paths::bin_dir().string()},
+                {"tools", tools_installed},
+                {"on_path", on_path}
+            });
+            return 0;
+        }
+        std::cout << "[dry-run] Setup would install " << tools_installed.size() << " shims into "
+                  << paths::bin_dir().string() << "\n";
+        return 0;
+    }
+
+    if (ctx.json_mode) {
+        ctx.output_success({
+            {"installed_shims", tools_installed},
+            {"bin_dir", paths::bin_dir().string()},
+            {"on_path", on_path}
+        });
+        return 0;
+    }
+
+    std::cout << "Installed " << tools_installed.size() << " shims into " << paths::bin_dir().string() << ":\n";
+    for (const auto& t : tools_installed) {
+        std::cout << "  - " << t << ".exe\n";
+    }
+
+    if (on_path) {
+        std::cout << "\n[OK] " << paths::bin_dir().string() << " is already on your PATH.\n";
+    } else {
+        std::cout << "\n[!] Notice: " << paths::bin_dir().string() << " is not yet on your PATH.\n"
+                  << "To enable auto-switching across your system, add it to your PATH:\n"
+                  << "  powershell: [Environment]::SetEnvironmentVariable(\"Path\", $env:Path + \";"
+                  << paths::bin_dir().string() << "\", [EnvironmentVariableTarget]::User)\n";
+    }
+
+    return 0;
+}
+
+int run_doctor(const CliContext& ctx) {
+    nlohmann::json checks = nlohmann::json::array();
+    bool all_ok = true;
+
+    // Check 1: Home directory
+    bool home_ok = fs::exists(paths::home());
+    checks.push_back({
+        {"name", "ROSE_HOME"},
+        {"status", home_ok ? "pass" : "fail"},
+        {"detail", paths::home().string()}
+    });
+    if (!home_ok) all_ok = false;
+
+    // Check 2: PATH configuration
+    bool on_path = false;
+    bool shadowed = false;
+    std::string shadow_detail;
+
+    const char* path_env = std::getenv("PATH");
+    if (path_env) {
+        std::string pstr = path_env;
+        std::string bin_str = paths::bin_dir().string();
+        std::string pstr_lower = pstr;
+        std::string bin_str_lower = bin_str;
+        std::transform(pstr_lower.begin(), pstr_lower.end(), pstr_lower.begin(), [](unsigned char c){ return std::tolower(c); });
+        std::transform(bin_str_lower.begin(), bin_str_lower.end(), bin_str_lower.begin(), [](unsigned char c){ return std::tolower(c); });
+
+        auto bin_pos = pstr_lower.find(bin_str_lower);
+        if (bin_pos != std::string::npos) {
+            on_path = true;
+            // Check if any path before bin_pos contains a node.exe
+            std::istringstream stream(pstr.substr(0, bin_pos));
+            std::string dir;
+            std::error_code ec;
+            while (std::getline(stream, dir, ';')) {
+                if (dir.empty()) continue;
+                fs::path pnode = fs::path(dir) / "node.exe";
+                if (fs::exists(pnode, ec)) {
+                    shadowed = true;
+                    shadow_detail = pnode.string();
+                    break;
+                }
+            }
+        }
+    }
+
+    checks.push_back({
+        {"name", "PATH Shims Present"},
+        {"status", on_path ? "pass" : "warn"},
+        {"detail", on_path ? paths::bin_dir().string() : "not found on PATH"}
+    });
+
+    if (shadowed) {
+        all_ok = false;
+        checks.push_back({
+            {"name", "Foreign Node Shadow"},
+            {"status", "fail"},
+            {"detail", "Foreign node appears before Rose on PATH: " + shadow_detail}
+        });
+    }
+
+    // Check 3: Foreign version managers
+    std::vector<std::string> foreign_vms;
+    if (std::getenv("NVM_HOME") || std::getenv("NVM_SYMLINK")) foreign_vms.push_back("nvm-windows");
+    if (std::getenv("VOLTA_HOME")) foreign_vms.push_back("Volta");
+    if (std::getenv("FNM_DIR")) foreign_vms.push_back("fnm");
+
+    if (!foreign_vms.empty()) {
+        std::string fv_str;
+        for (size_t i = 0; i < foreign_vms.size(); ++i) {
+            if (i > 0) fv_str += ", ";
+            fv_str += foreign_vms[i];
+        }
+        checks.push_back({
+            {"name", "Foreign Version Managers"},
+            {"status", "warn"},
+            {"detail", "Detected: " + fv_str}
+        });
+    }
+
+    // Check 4: Installed runtimes
+    for (Runtime r : ALL_RUNTIMES) {
+        auto vers = list_installed_versions(r);
+        checks.push_back({
+            {"name", std::string(runtime_name(r)) + " versions"},
+            {"status", "pass"},
+            {"detail", std::to_string(vers.size()) + " installed"}
+        });
+    }
+
+    if (ctx.json_mode) {
+        ctx.output_success({
+            {"healthy", all_ok},
+            {"checks", checks}
+        });
+        return all_ok ? 0 : 1;
+    }
+
+    std::cout << "Rose Environment Doctor:\n";
+    for (const auto& c : checks) {
+        std::string status = c["status"].get<std::string>();
+        std::cout << "  [" << (status == "pass" ? "OK" : (status == "warn" ? "WARN" : "FAIL")) << "] "
+                  << c["name"].get<std::string>() << ": " << c["detail"].get<std::string>() << "\n";
+    }
+
+    if (all_ok) {
+        std::cout << "\nAll checks passed! Rose environment is in good standing.\n";
+    } else {
+        std::cout << "\nSome checks reported warnings or conflicts. Review the details above.\n";
+    }
+
+    return all_ok ? 0 : 1;
 }
 
 int run_help(const CliContext& ctx) {
