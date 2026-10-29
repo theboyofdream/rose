@@ -24,7 +24,6 @@ are in [DEVELOPMENT.md](DEVELOPMENT.md).
 | `pin`             | -             | `[specs...] [--to FILE] [--yes]`    |
 | `unpin`           | -             | `[targets...] [--to FILE] [--yes]`  |
 | `doctor`          | -             | -                                   |
-| `ui`              | -             | -                                   |
 | `help`            | -             | -, `[command]`                      |
 | `version`         | -             | -                                   |
 | `lang`            | -             | -, `<LOCALE>`                       |
@@ -401,14 +400,6 @@ rose doctor                       # inspect environment, shims, and foreign mana
 ```
 
 Inspects `ROSE_HOME`, checks PATH shims, verifies whether foreign node binaries shadow Rose shims, detects foreign version managers (nvm-windows, Volta, fnm), and lists installed runtimes.
-
-## ui
-
-```sh
-rose ui                           # launch interactive TUI dashboard
-```
-
-Launches the interactive FTXUI dashboard (also launched by bare `rose` in interactive terminals).
 
 ## Saved state
 

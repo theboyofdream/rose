@@ -147,8 +147,6 @@ int main(int argc, char* argv[]) {
         return commands::run_help(ctx, sub_args);
     } else if (command == "version") {
         return commands::run_version(ctx);
-    } else if (command == "ui") {
-        return commands::run_dashboard(ctx);
     } else if (command == "lang") {
         return commands::run_lang(ctx, sub_args);
     } else if (command == "list" || command == "ls") {

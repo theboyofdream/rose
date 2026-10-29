@@ -1101,7 +1101,6 @@ int run_help(const CliContext& ctx, const std::vector<std::string>& args) {
                 {"cache", "Manage download and index cache (dir, clean)"},
                 {"setup", "Install shims and check PATH configuration"},
                 {"doctor", "Inspect environment health and diagnostics"},
-                {"ui", "Launch full-screen TUI dashboard"},
                 {"uninstall", "Uninstall version or rose itself (aliases: rm, un)"},
                 {"version", "Print version info (aliases: -v)"},
                 {"lang", "View or set interface language"},
@@ -1139,7 +1138,6 @@ int run_help(const CliContext& ctx, const std::vector<std::string>& args) {
               << "  cache              " << intl::t(intl::Key::CmdCache) << "\n"
               << "  setup              " << intl::t(intl::Key::CmdSetup) << "\n"
               << "  doctor             " << intl::t(intl::Key::CmdDoctor) << "\n"
-              << "  ui                 " << intl::t(intl::Key::CmdUi) << "\n"
               << "  uninstall, rm, un  " << intl::t(intl::Key::CmdUninstall) << "\n"
               << "  version, -v        " << intl::t(intl::Key::CmdVersion) << "\n"
               << "  lang               " << intl::t(intl::Key::CmdLang) << "\n"

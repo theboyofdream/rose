@@ -258,7 +258,7 @@ rose alias [name] [spec] / rose unalias <name>
 rose cache dir|clean
 rose setup                 # install/refresh shims + PATH (idempotent, prints diff)
 rose doctor                # PATH order, shim integrity, corepack conflicts, mirrors
-rose ui                    # full-screen TUI dashboard (opt-in) - section 6.4
+rose (interactive TTY)    # full-screen TUI dashboard (when run bare without args) - section 6.4
 rose help [command]        # command reference
 rose version               # same as -v/--version
 rose lang [LOCALE]         # show or save the interface language
@@ -405,7 +405,7 @@ touches the shim path.
    render *below* the prompt in the normal scrollback (no alt-screen), then
    collapse to a one-line result when done - like `gh` and `npm init -y` hybrids.
    Used by: version pickers, pin consent, install progress, `doctor` summary.
-2. **Full-screen (`rose ui`).** Opt-in alt-screen dashboard: installed versions
+2. **Full-screen.** Bare `rose` in an interactive TTY launches the alt-screen dashboard: installed versions
    per runtime, defaults, remote index browser with lazy fetch, project
    resolution view (what would `node`/`bun`/`deno` resolve to in the current dir
    and why). Read-mostly; mutations (install/use) launch through the same core
@@ -431,7 +431,7 @@ touches the shim path.
 | Install progress | `rose install <spec>` | per-runtime multi-bar (download -> verify -> unpack), interruptible with clear resume semantics |
 | Doctor report | `rose doctor` (TTY) | grouped pass/fail panels with the section 6.3 error rendering, remediation selectable |
 | Migration wizard | `rose migrate-from nvm/volta/fnm` | scans old manager dirs, shows what will be imported, consent per item |
-| Dashboard | `rose ui` | the alt-screen view described above |
+| Dashboard | bare `rose` (interactive TTY) | the alt-screen view described above |
 
 **Implementation rules**
 

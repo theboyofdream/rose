@@ -1245,6 +1245,25 @@ User approved commit.
 - Added `ui` and `dry-run` subcommand dispatches, updated help documentation and USAGE.md.
 - Verified test suite: all 11 unit tests passing clean under `make test`.
 
+2026-10-29T12:44:00Z
+Refactor: Remove ui subcommand and sync documentation
+
+Removed redundant `ui` subcommand per architecture design:
+- Bare `rose` in an interactive TTY automatically launches the FTXUI dashboard.
+- Removed `ui` subcommand dispatch from `src/main.cpp` and `src/commands/commands.cpp`.
+- Removed `ui` from command table and stubs section in `docs/USAGE.md` and `docs/ARCHITECTURE.md`.
+- Verified test suite: all 11 unit tests green.
+- Verified binary: `dist/rose.exe ui` is rejected (`error[ROSE-E2002]: unknown command ui`).
+
+2026-10-29T12:44:40Z
+Committed: Remove ui subcommand and update docs
+
+User approved commit.
+- Removed redundant `ui` subcommand; bare `rose` in interactive TTY launches the dashboard directly.
+- Updated documentation across `docs/USAGE.md` and `docs/ARCHITECTURE.md`.
+
+
+
 
 
 
