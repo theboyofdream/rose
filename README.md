@@ -8,7 +8,7 @@ executable. Volta-style runtime architecture with nvm-style commands.
 - One executable for node, bun, and deno - no install scripts, no runtime
   dependencies, no shell hooks.
 - nvm-style commands: `install`/`i`, `use`, `uninstall`/`rm`/`un`,
-  `list`/`ls`, `list-remote`/`ls-remote`, `current`, `which`, `run`, `exec`,
+  `list`/`ls`, `list-remote`/`lsr`, `current`, `which`, `run`, `exec`,
   `alias`.
 - Project pinning: `pin`/`unpin` write the selected version into the project's
   own config with a diff and explicit consent.

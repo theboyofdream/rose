@@ -55,9 +55,14 @@ void test_errors() {
 }
 
 void test_intl() {
-    auto lang = intl::parse_lang("en-IN");
+    auto lang = intl::parse_lang("en");
     assert(lang.has_value());
     assert(*lang == intl::Lang::EnIn);
+    assert(intl::lang_code(*lang) == "en");
+
+    auto lang_in = intl::parse_lang("en-IN");
+    assert(lang_in.has_value());
+    assert(*lang_in == intl::Lang::EnIn);
 
     auto lang_us = intl::parse_lang("en_US.UTF-8");
     assert(lang_us.has_value());
@@ -66,8 +71,8 @@ void test_intl() {
     auto unknown = intl::parse_lang("fr-FR");
     assert(!unknown.has_value());
 
-    std::string s = intl::tf(intl::Key::LangSet, {{"lang", "en-IN"}});
-    assert(s == "interface language set to en-IN");
+    std::string s = intl::tf(intl::Key::LangSet, {{"lang", "en"}});
+    assert(s == "interface language set to en");
     std::cout << "[PASS] test_intl\n";
 }
 
@@ -93,7 +98,7 @@ void test_config() {
     std::filesystem::remove(tmp);
 
     Config cfg;
-    cfg.set_language("en-IN");
+    cfg.set_language("en");
     cfg.set_default_version("node", "20.19.0");
     cfg.set_alias("lts", "20");
 
@@ -102,7 +107,7 @@ void test_config() {
     auto loaded = Config::load_from(tmp);
     assert(loaded.has_value());
     assert(loaded->language.has_value());
-    assert(*loaded->language == "en-IN");
+    assert(*loaded->language == "en");
     assert(loaded->default_version("node").has_value());
     assert(*loaded->default_version("node") == "20.19.0");
     assert(loaded->aliases.find("lts") != loaded->aliases.end());

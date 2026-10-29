@@ -1,7 +1,8 @@
 /target
+/build
+/dist
 /rose.exe
-Cargo.lock.bak
-*.tmp
 /test_runner.exe
+*.tmp
 *.o
 *.dll

@@ -16,9 +16,9 @@ Lang current_lang() {
 
 std::string_view lang_code(Lang l) {
     switch (l) {
-        case Lang::EnIn: return "en-IN";
+        case Lang::EnIn: return "en";
     }
-    return "en-IN";
+    return "en";
 }
 
 std::optional<Lang> parse_lang(std::string_view tag) {
@@ -34,7 +34,7 @@ std::optional<Lang> parse_lang(std::string_view tag) {
         else norm.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     }
 
-    if (norm == "en" || norm.rfind("en-", 0) == 0) {
+    if (norm == "en" || norm.rfind("en-", 0) == 0 || norm.rfind("en_", 0) == 0) {
         return Lang::EnIn;
     }
     return std::nullopt;
@@ -46,7 +46,7 @@ std::string_view t(Key k) {
         case Key::LangSet: return "interface language set to {lang}";
         case Key::LangCurrent: return "interface language: {lang}";
         case Key::CliAbout: return "JS runtime version manager (node/bun/deno) - volta-style auto-switching, nvm-style CLI";
-        case Key::CliLang: return "Interface language (e.g. `en-IN`); saved for future runs by `rose lang <LOCALE>` or `--lang`";
+        case Key::CliLang: return "Interface language (e.g. `en`); saved for future runs by `rose lang [LOCALE]`";
         case Key::CliDryRun: return "Print the plan (versions, URLs, paths, config changes) without changing anything";
         case Key::CmdInstall: return "Install a runtime version (e.g. `rose install node@20`, `bun@1.2`, `deno`)";
         case Key::ArgInstallSpec: return "One or more target specs; bare = interactive picker";
@@ -91,7 +91,7 @@ std::string_view t(Key k) {
         case Key::CmdUi: return "Full-screen TUI dashboard (opt-in)";
         case Key::CmdVersion: return "Print version information";
         case Key::CmdLang: return "View or set interface language";
-        case Key::ArgLangLocale: return "Locale tag to activate and save (e.g. `en-IN`)";
+        case Key::ArgLangLocale: return "Locale tag to activate and save (e.g. `en`)";
         case Key::CmdDryRun: return "Preview actions without modifying disk";
         case Key::ArgDryRunArgs: return "Command and arguments to preview";
         case Key::ErrLabel: return "error";

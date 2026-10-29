@@ -2,6 +2,9 @@ CXX := clang++
 CC := clang
 TARGET := --target=x86_64-w64-windows-gnu
 
+BUILD_DIR := build
+DIST_DIR := dist
+
 ifeq ($(NO_TUI), 1)
     TUI_FLAGS := -DROSE_NO_TUI
     TUI_LIBS :=
@@ -53,22 +56,33 @@ LIB_SRCS = src/common/context.cpp \
 
 TEST_SRCS = tests/test_core.cpp $(LIB_SRCS)
 
-all: rose.exe
+all: $(DIST_DIR)/rose.exe
 
-miniz.o: vendor/include/miniz/miniz.c
+$(BUILD_DIR):
+	@if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
+
+$(DIST_DIR):
+	@if not exist $(DIST_DIR) mkdir $(DIST_DIR)
+
+$(BUILD_DIR)/miniz.o: vendor/include/miniz/miniz.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-rose.exe: $(SRCS) miniz.o
-	$(CXX) $(CXXFLAGS) $(SRCS) miniz.o $(LDFLAGS) -o $@
+$(DIST_DIR)/rose.exe: $(SRCS) $(BUILD_DIR)/miniz.o | $(DIST_DIR)
+	$(CXX) $(CXXFLAGS) $(SRCS) $(BUILD_DIR)/miniz.o $(LDFLAGS) -o $@
+	@copy /y vendor\curl\bin\*.dll $(DIST_DIR)\ >nul 2>&1 || true
 
-test: test_runner.exe
-	@./test_runner.exe
+test: $(BUILD_DIR)/test_runner.exe
+	@copy /y vendor\curl\bin\*.dll $(BUILD_DIR)\ >nul 2>&1 || true
+	@.\$(BUILD_DIR)\test_runner.exe
 
-test_runner.exe: $(TEST_SRCS) miniz.o
-	$(CXX) $(CXXFLAGS) $(TEST_SRCS) miniz.o $(LDFLAGS) -o $@
-
-.PHONY: all test clean
+$(BUILD_DIR)/test_runner.exe: $(TEST_SRCS) $(BUILD_DIR)/miniz.o | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) $(TEST_SRCS) $(BUILD_DIR)/miniz.o $(LDFLAGS) -o $@
 
 clean:
-	rm -f rose.exe test_runner.exe miniz.o
+	@if exist $(BUILD_DIR) rmdir /s /q $(BUILD_DIR)
+	@if exist $(DIST_DIR) rmdir /s /q $(DIST_DIR)
+	@if exist miniz.o del /f /q miniz.o
+	@if exist rose.exe del /f /q rose.exe
+	@if exist test_runner.exe del /f /q test_runner.exe
 
+.PHONY: all test clean

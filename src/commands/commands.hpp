@@ -22,6 +22,6 @@ int run_unalias(const CliContext& ctx, const std::vector<std::string>& args);
 int run_cache(const CliContext& ctx, const std::vector<std::string>& args);
 int run_setup(const CliContext& ctx, const std::vector<std::string>& args);
 int run_doctor(const CliContext& ctx);
-int run_help(const CliContext& ctx);
+int run_help(const CliContext& ctx, const std::vector<std::string>& args = {});
 
 } // namespace rose::commands

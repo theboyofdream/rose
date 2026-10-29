@@ -6,51 +6,54 @@ pitch and quick start are in [README.md](../README.md); the design is in
 
 ## Status
 
-M0 store/CLI and the bun/deno backends are implemented. Shims, `setup`,
-`doctor`, and the TUI are still stubs; `pin`/`unpin` are implemented. See
-[ARCHITECTURE.md](ARCHITECTURE.md) section 10 for the milestone map.
+Modern C++17 single-binary implementation with FTXUI terminal dashboard,
+libcurl networking, miniz decompression, BCrypt SHA-256 verification, and
+nlohmann::json configuration.
+
+All CLI commands (install, use, run, exec, list, list-remote, current, which,
+uninstall, alias, unalias, cache, setup, doctor, pin, unpin, version, lang,
+and bare TUI dashboard) are implemented.
 
 ## Build
 
-```sh
-cargo build
-cargo test
-```
-
-Windows needs Visual Studio Build Tools (MSVC). Without them, use the GNU
-toolchain for both build and test:
+Rose uses a Makefile with Clang targeting Windows (`--target=x86_64-w64-windows-gnu`):
 
 ```sh
-cargo +stable-x86_64-pc-windows-gnu build
-cargo +stable-x86_64-pc-windows-gnu test --all-targets
+# Build dist/rose.exe with all bundled runtime dependencies
+make
+
+# Run the 11 unit test suites
+make test
+
+# Build headless binary without FTXUI terminal dashboard
+make NO_TUI=1
+
+# Clean build and dist directories
+make clean
 ```
 
-Commits are checked with warnings denied:
-
-```sh
-RUSTFLAGS=-D warnings cargo check --all-targets
-```
+All build deliverables are emitted to `dist/` (`dist/rose.exe` and runtime DLLs),
+while intermediate build objects and test runners are contained in `build/`.
 
 ## Data layout
 
 All state lives under `ROSE_HOME` (default `~/.rose`): `versions/`, `cache/`,
-`tmp/`, and `config.toml`. No install scripts, no runtime dependencies.
+`tmp/`, and `config.json`. No install scripts, no runtime dependencies.
 
 ## Language
 
-The interface language is a saved setting in `<ROSE_HOME>/config.toml`; there
+The interface language is a saved setting in `<ROSE_HOME>/config.json`; there
 are no language environment variables. Set it once and every later run uses
 it:
 
 ```sh
-rose --lang en-IN      # save en-IN, no subcommand needed
-rose --lang en-IN list # save, then run `list`
+rose lang           # print active interface language
+rose lang en        # activate and save `en`
 ```
 
-Any use of `--lang` is saved (canonical tag: `en-US` is stored as `en-IN`).
-Startup reads the saved `language` and falls back to `en-IN`. An unknown tag
-fails with `ROSE-E1004` and leaves the saved value untouched. `rose --lang
-<tag> help` renders in the given tag but does not save it.
+Any use of `rose lang <LOCALE>` is saved (canonical tag: `en`).
+Startup reads the saved `language` from `config.json` and falls back to `en`. An unknown tag
+fails with `ROSE-E1004` and leaves the saved value untouched.
 
-Only `en-IN` ships today; [src-layout.md](src-layout.md#language) explains how
+Only `en` ships today; [src-layout.md](src-layout.md#language) explains how
 to add a locale.

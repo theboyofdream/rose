@@ -34,6 +34,15 @@ int main(int argc, char* argv[]) {
     CliContext ctx;
     ctx.bin_name = get_binary_name(argv[0]);
 
+    // Load saved interface language from config
+    auto startup_cfg = Config::load();
+    if (startup_cfg.language.has_value()) {
+        auto parsed_lang = intl::parse_lang(*startup_cfg.language);
+        if (parsed_lang.has_value()) {
+            intl::set_lang(*parsed_lang);
+        }
+    }
+
     // Handle shims (if binary name is not rose or rose_cxx)
     if (ctx.bin_name != "rose" && ctx.bin_name != "rose_cxx") {
         for (Runtime r : ALL_RUNTIMES) {
@@ -94,11 +103,6 @@ int main(int argc, char* argv[]) {
         } else if (arg == "--dry-run" || arg == "-n") {
             ctx.dry_run = true;
             idx++;
-        } else if (arg == "--lang" && idx + 1 < args.size()) {
-            std::vector<std::string> lang_args = {args[idx + 1]};
-            int rc = commands::run_lang(ctx, lang_args);
-            if (rc != 0) return rc;
-            idx += 2;
         } else if (arg == "-v" || arg == "--version") {
             return commands::run_version(ctx);
         } else if (arg == "-h" || arg == "--help") {
@@ -126,16 +130,30 @@ int main(int argc, char* argv[]) {
         return commands::run_help(ctx);
     }
 
+    // Subcommand form of dry-run: e.g. `rose dry-run install node@20`
+    if (command == "dry-run") {
+        ctx.dry_run = true;
+        if (sub_args.empty()) {
+            Error err(Code::Unsupported, "dry-run requires a command to preview (e.g. `rose dry-run install node@20`)");
+            ctx.output_error(err);
+            return 1;
+        }
+        command = sub_args[0];
+        sub_args.erase(sub_args.begin());
+    }
+
     // Subcommand dispatch
     if (command == "help") {
-        return commands::run_help(ctx);
+        return commands::run_help(ctx, sub_args);
     } else if (command == "version") {
         return commands::run_version(ctx);
+    } else if (command == "ui") {
+        return commands::run_dashboard(ctx);
     } else if (command == "lang") {
         return commands::run_lang(ctx, sub_args);
     } else if (command == "list" || command == "ls") {
         return commands::run_list(ctx);
-    } else if (command == "list-remote" || command == "ls-remote") {
+    } else if (command == "list-remote" || command == "lsr") {
         return commands::run_list_remote(ctx, sub_args);
     } else if (command == "current") {
         return commands::run_current(ctx);

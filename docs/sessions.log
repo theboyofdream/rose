@@ -1195,6 +1195,56 @@ User approved commit.
 - Implemented doctor command for environment and PATH health checks.
 - Verified test suite: all 11 unit tests green.
 
+2026-10-29T11:48:42Z
+Chore: Remove legacy Rust files, organize build/dist folders, and update docs
+
+Cleaned up and organized the repository following full C++17 parity:
+- Removed legacy Rust files: Cargo.toml, Cargo.lock, and all 45 `.rs` source files.
+- Organized build and release output directories:
+  - Deliverables output to `dist/` (`dist/rose.exe` with bundled runtime DLLs).
+  - Intermediate build objects and test executables output to `build/` (`build/miniz.o`, `build/test_runner.exe`).
+  - Repo root remains clean of compiled binaries.
+- Updated Makefile:
+  - Rules for `all` (`dist/rose.exe`), `test` (`build/test_runner.exe`), and `clean` (`rmdir /s /q build dist`).
+- Updated documentation:
+  - `docs/DEVELOPMENT.md`: updated build, test, and layout instructions to C++17/Make.
+  - `docs/src-layout.md`: updated source tree structure and module rules.
+  - `.gitignore`: ignored `/build`, `/dist`, and build artifacts.
+- Verified test suite: all 11 unit tests passing clean under `make test`.
+
+2026-10-29T11:59:00Z
+Refactor: Normalize lang subcommand and display tag
+
+Normalized the `lang` command:
+- Made `lang` a standard subcommand (`rose lang [LOCALE]`) matching other subcommands.
+- Dropped `--lang` global flag from options and help lists.
+- Standardized canonical language code to `en` (without hyphens).
+- Persisted language choice to `<ROSE_HOME>/config.json` via `Config::set_language()`.
+- Updated `src/intl/intl.cpp`, `src/commands/commands.cpp`, `src/main.cpp`, `tests/test_core.cpp`, and docs.
+- Verified test suite and binary: `dist/rose.exe lang` outputs `interface language: en`.
+
+2026-10-29T12:14:00Z
+Refactor: Replace ls-remote alias with concise lsr subcommand
+
+Per user request, replaced the lengthy, hyphenated `ls-remote` command alias with `lsr`:
+- `list-remote` remains the canonical long form; `lsr` is now its concise alias.
+- Removed `ls-remote` command routing in `src/main.cpp`.
+- Updated `src/commands/commands.cpp` help output and command description.
+- Updated `docs/USAGE.md`, `README.md`, and `docs/ARCHITECTURE.md`.
+- Verified test suite: all 11 unit test suites green.
+- Verified binary: `dist/rose.exe lsr 20` outputs remote versions; `rose help lsr` displays syntax; `rose ls-remote` is rejected.
+
+2026-10-29T12:24:06Z
+Committed: Cleanup legacy Rust files, build layout, and command refinements
+
+User approved commit.
+- Removed legacy Rust files and manifests (Cargo.toml, Cargo.lock, all 45 .rs files).
+- Reorganized build output to dist/ (dist/rose.exe) and build/ (build/test_runner.exe).
+- Normalized `lang` subcommand without hyphens and set canonical code to `en`.
+- Replaced `ls-remote` alias with `lsr`.
+- Added `ui` and `dry-run` subcommand dispatches, updated help documentation and USAGE.md.
+- Verified test suite: all 11 unit tests passing clean under `make test`.
+
 
 
 

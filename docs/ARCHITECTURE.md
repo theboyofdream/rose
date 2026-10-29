@@ -245,7 +245,7 @@ rose pin [node@<spec>] [bun@<spec>] [deno@<spec>] [pnpm@<spec>]...
 rose default <spec>        # synonym of `use` (explicit intent, scriptable, --yes)
 rose list                  # installed, grouped by runtime (marks: default *, project ->)
                            # alias: rose ls
-rose list-remote [runtime@spec]  # alias: rose ls-remote
+rose list-remote [runtime@spec]  # alias: rose lsr
 rose current               # what a shim would resolve to right now (all runtimes)
 rose which <tool>          # absolute path that would be executed
 rose run <spec> [args]     # run node of a given version ad hoc

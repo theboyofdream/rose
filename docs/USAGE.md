@@ -12,7 +12,7 @@ are in [DEVELOPMENT.md](DEVELOPMENT.md).
 | `use` / `default` | -             | picker, `<target>`                  |
 | `uninstall`       | `rm`, `un`    | picker, `<target>...`, `self`       |
 | `list`            | `ls`          | -                                   |
-| `list-remote`     | `ls-remote`   | -, `[filter]`                       |
+| `list-remote`     | `lsr`         | -, `[filter]`                       |
 | `current`         | -             | -                                   |
 | `which`           | -             | `<tool>`                            |
 | `run`             | -             | `<target> [args...]`                |
@@ -31,12 +31,9 @@ are in [DEVELOPMENT.md](DEVELOPMENT.md).
 | `dry-run`         | -             | `<command> [args...]`               |
 
 Aliases are printed by `rose help`. Global flags: `-v`/`--version`,
-`--lang <LOCALE>`, and `-n`/`--dry-run`. Every implemented state-changing
+`-n`/`--dry-run`, and `--json`. Every implemented state-changing
 command accepts `--dry-run`; see [Dry run](#dry-run). `pin`/`unpin` accept
 `node`, `bun`, `deno`, `pnpm`, `yarn`, and `npm`.
-
-These commands (`setup`, `doctor`, `ui`) parse but print "not implemented yet"
-(exit 1).
 
 ## Dry run
 
@@ -71,7 +68,7 @@ PLAN (dry run - nothing changed)
   use 20
     version  20.19.0
     set      defaults.node  18.20.4 -> 20.19.0
-    write    ~/.rose/config.toml
+    write    ~/.rose/config.json
 ```
 
 ```text
@@ -95,7 +92,7 @@ Rules:
 
 - Supported: `install`, `uninstall` (including `self`), `use`, `default`,
   `pin`, `unpin`, `alias <name> <spec>`, `unalias`, and `cache clean`.
-- Nothing is written: no downloads, no unpack, no `config.toml` change, and no
+- Nothing is written: no downloads, no unpack, no `config.json` change, and no
   index cache file. A cold index is fetched into memory only; a stale cache is
   still used when offline.
 - Resolution matches the real command, so bad specs fail with the same errors
@@ -184,7 +181,7 @@ rose use             # interactive picker
 rose default 20      # exact synonym of use
 ```
 
-- Writes `[defaults]` in `config.toml`, one value per runtime.
+- Writes `defaults` in `config.json`, one value per runtime.
 - The chosen version must already be installed; otherwise `ROSE-E4001` with
   an `rose install ...` hint.
 - The highest installed match wins, including `lts`, `lts/*`, `lts/iron`, and
@@ -219,7 +216,7 @@ rose uninstall self --dry-run     # print what would be removed
 
 - `self` must be the only target. It removes the whole `ROSE_HOME`: installed
   versions, cache, tmp, shims, `bin/rose.exe`/`nvm.exe` when present, and
-  `config.toml`.
+  `config.json`.
 - It prints the directory and installed-version count, then asks
   `Continue? [y/N]`. Declining prints `Nothing changed.`; a non-terminal
   without `--yes` fails with `ROSE-E2002`.
@@ -264,8 +261,8 @@ rose which npm
 ## list-remote
 
 ```sh
-rose list-remote              # full node index
-rose list-remote 20           # node 20.x
+rose list-remote              # full node index (alias: rose lsr)
+rose lsr 20                   # short alias: node 20.x
 rose list-remote 20.11        # node 20.11.x
 rose list-remote v20.11.1     # one node release
 rose list-remote lts          # accepted; prints the full index for now
@@ -325,7 +322,7 @@ rose alias lts           # show one
 rose unalias lts         # delete
 ```
 
-- Aliases live in `[aliases]` in `config.toml`.
+- Aliases live in `config.json` under `aliases`.
 - Names and specs are stored as plain strings; no validation.
 - Setting or removing an alias is silent on success.
 - Aliases are not expanded by `install`/`use`/`run` yet; they are stored for
@@ -344,17 +341,14 @@ rose cache clean    # remove downloaded archives, tmp staging, index caches
 
 ```sh
 rose lang                # print the saved language
-rose lang en-IN          # save and exit
-rose --lang en-IN list   # flag form: save, then run list
-rose list --lang=en-US   # same; the canonical tag (en-IN) is saved
+rose lang en             # activate and save `en`
 ```
 
-- The tag is saved in `config.toml`; there are no language environment
+- The language is saved in `config.json`; there are no language environment
   variables.
-- Invalid tags fail with `ROSE-E1004` (exit 2) and leave the saved value
+- Invalid tags fail with `ROSE-E1004` (exit 1) and leave the saved value
   untouched.
-- `rose --lang <tag> help` renders in the given tag but does not save it.
-- Only `en-IN` ships today.
+- `en` is the default and canonical tag supported today.
 
 ## pin / unpin
 
@@ -392,29 +386,44 @@ rose unpin node --to .nvmrc    # disambiguate when several files declare it
 - `unpin <target>` removes only exact version pins. If several files declare
   the target, pass `--to FILE`; non-exact values are left alone.
 
-## Stubs
+## setup
 
 ```sh
-rose setup [--force]              # shims + PATH (M1)
-rose doctor                       # environment diagnostics (M1/M4)
-rose ui                           # TUI dashboard (M5)
+rose setup [--force]              # deploy shims into <ROSE_HOME>/bin and verify PATH
 ```
 
-Each prints `rose <cmd> is not implemented yet` and exits 1. Flags parse but
-have no effect.
+Copies runtime executable shims (`node.exe`, `npm.exe`, `npx.exe`, `bun.exe`, `bunx.exe`, `deno.exe`) into `<ROSE_HOME>/bin` and verifies if `<ROSE_HOME>/bin` is present on the user's `PATH`.
+
+## doctor
+
+```sh
+rose doctor                       # inspect environment, shims, and foreign managers
+```
+
+Inspects `ROSE_HOME`, checks PATH shims, verifies whether foreign node binaries shadow Rose shims, detects foreign version managers (nvm-windows, Volta, fnm), and lists installed runtimes.
+
+## ui
+
+```sh
+rose ui                           # launch interactive TUI dashboard
+```
+
+Launches the interactive FTXUI dashboard (also launched by bare `rose` in interactive terminals).
 
 ## Saved state
 
-`<ROSE_HOME>/config.toml` (default `~/.rose/config.toml`):
+`<ROSE_HOME>/config.json` (default `~/.rose/config.json`):
 
-```toml
-language = "en-IN"
-
-[defaults]
-node = "20.19.0"
-
-[aliases]
-lts = "20"
+```json
+{
+  "language": "en",
+  "defaults": {
+    "node": "20.19.0"
+  },
+  "aliases": {
+    "lts": "20"
+  }
+}
 ```
 
 Data directories: `versions/<runtime>/<version>/`, `cache/dist/`,
@@ -432,7 +441,6 @@ No language environment variables exist.
 
 ## Known gaps
 
-- `setup`, `doctor`, and `ui` are stubs.
 - Aliases are stored but not expanded by target specs.
 - `list-remote lts`, `lts/*`, and `latest` print the whole index; only
   `lts/<name>` filters by line.

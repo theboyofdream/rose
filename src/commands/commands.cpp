@@ -187,7 +187,7 @@ int run_lang(const CliContext& ctx, const std::vector<std::string>& args) {
         if (ctx.json_mode) {
             ctx.output_success({
                 {"language", std::string(intl::lang_code(intl::current_lang()))},
-                {"supported", nlohmann::json::array({"en-IN"})}
+                {"supported", nlohmann::json::array({"en"})}
             });
             return 0;
         }
@@ -197,12 +197,16 @@ int run_lang(const CliContext& ctx, const std::vector<std::string>& args) {
 
     auto parsed = intl::parse_lang(args[0]);
     if (!parsed) {
-        Error err(Code::InvalidLocale, intl::tf(intl::Key::LangUnknown, {{"lang", args[0]}, {"supported", "en-IN"}}));
+        Error err(Code::InvalidLocale, intl::tf(intl::Key::LangUnknown, {{"lang", args[0]}, {"supported", "en"}}));
         ctx.output_error(err);
         return 1;
     }
 
     intl::set_lang(*parsed);
+    auto cfg = Config::load();
+    cfg.set_language(std::string(intl::lang_code(*parsed)));
+    cfg.save();
+
     if (ctx.json_mode) {
         ctx.output_success({
             {"language", std::string(intl::lang_code(*parsed))},
@@ -1032,7 +1036,49 @@ int run_doctor(const CliContext& ctx) {
     return all_ok ? 0 : 1;
 }
 
-int run_help(const CliContext& ctx) {
+int run_help(const CliContext& ctx, const std::vector<std::string>& args) {
+    if (!args.empty()) {
+        const std::string& cmd = args[0];
+        if (ctx.json_mode) {
+            ctx.output_success({{"command", cmd}, {"help", "Help details for " + cmd}});
+            return 0;
+        }
+        std::cout << "Usage: " << ctx.bin_name << " " << cmd;
+        if (cmd == "install" || cmd == "i") {
+            std::cout << " [TARGET...]\n\n" << intl::t(intl::Key::CmdInstall) << "\n\n"
+                      << "Arguments:\n  TARGET   One or more version specs (e.g. `node@20`, `bun@1.2`, `deno`). Bare = interactive picker.\n";
+        } else if (cmd == "use" || cmd == "default") {
+            std::cout << " [TARGET]\n\n" << intl::t(intl::Key::CmdUse) << "\n\n"
+                      << "Arguments:\n  TARGET   Target spec (e.g. `20` or `bun@1.2`). Omitted = interactive picker.\n";
+        } else if (cmd == "list-remote" || cmd == "lsr") {
+            std::cout << " [FILTER]\n\n" << intl::t(intl::Key::CmdListRemote) << "\n\n"
+                      << "Arguments:\n  FILTER   Optional target filter (e.g. `20`, `bun`, `bun@1.2`, `lts/iron`).\n";
+        } else if (cmd == "pin") {
+            std::cout << " [SPECS...] [--to FILE] [--yes]\n\n" << intl::t(intl::Key::CmdPin) << "\n";
+        } else if (cmd == "unpin") {
+            std::cout << " [TARGETS...] [--to FILE] [--yes]\n\n" << intl::t(intl::Key::CmdUnpin) << "\n";
+        } else if (cmd == "run") {
+            std::cout << " <TARGET> [ARGS...]\n\n" << intl::t(intl::Key::CmdRun) << "\n";
+        } else if (cmd == "exec") {
+            std::cout << " <TARGET> [--] <COMMAND> [ARGS...]\n\n" << intl::t(intl::Key::CmdExec) << "\n";
+        } else if (cmd == "alias") {
+            std::cout << " [NAME] [TARGET]\n\n" << intl::t(intl::Key::CmdAlias) << "\n";
+        } else if (cmd == "unalias") {
+            std::cout << " <NAME>\n\n" << intl::t(intl::Key::CmdUnalias) << "\n";
+        } else if (cmd == "cache") {
+            std::cout << " <dir|clean>\n\n" << intl::t(intl::Key::CmdCache) << "\n";
+        } else if (cmd == "setup") {
+            std::cout << " [--force]\n\n" << intl::t(intl::Key::CmdSetup) << "\n";
+        } else if (cmd == "doctor") {
+            std::cout << "\n\n" << intl::t(intl::Key::CmdDoctor) << "\n";
+        } else if (cmd == "lang") {
+            std::cout << " [LOCALE]\n\n" << intl::t(intl::Key::CmdLang) << "\n";
+        } else {
+            std::cout << "\n\nRefer to `rose help` for full overview of all commands.\n";
+        }
+        return 0;
+    }
+
     if (ctx.json_mode) {
         ctx.output_success({
             {"app", ctx.bin_name},
@@ -1045,19 +1091,27 @@ int run_help(const CliContext& ctx) {
                 {"pin", "Write version into project config"},
                 {"unpin", "Remove what rose pin wrote"},
                 {"list", "Installed versions (aliases: ls)"},
-                {"list-remote", "Available versions on remote index (aliases: ls-remote)"},
+                {"list-remote", "Available versions on remote index (aliases: lsr)"},
                 {"current", "Configured runtime defaults"},
                 {"which", "Absolute path executed for a tool"},
+                {"run", "Run a runtime binary ad hoc"},
+                {"exec", "Run command with runtime bin on PATH"},
+                {"alias", "Define custom alias pointer"},
+                {"unalias", "Remove custom alias"},
+                {"cache", "Manage download and index cache (dir, clean)"},
+                {"setup", "Install shims and check PATH configuration"},
+                {"doctor", "Inspect environment health and diagnostics"},
+                {"ui", "Launch full-screen TUI dashboard"},
                 {"uninstall", "Uninstall version or rose itself (aliases: rm, un)"},
                 {"version", "Print version info (aliases: -v)"},
                 {"lang", "View or set interface language"},
+                {"dry-run", "Preview actions without disk modifications"},
                 {"help", "Print help documentation"}
             }},
             {"options", {
                 {"--json", "Output structured JSON to stdout"},
                 {"-y, --yes", "Skip confirmation prompts"},
                 {"-n, --dry-run", "Preview actions without disk modifications"},
-                {"--lang <LOCALE>", "Set interface language"},
                 {"-v, --version", "Print version"},
                 {"-h, --help", "Print help"}
             }}
@@ -1075,18 +1129,26 @@ int run_help(const CliContext& ctx) {
               << "  pin                " << intl::t(intl::Key::CmdPin) << "\n"
               << "  unpin              " << intl::t(intl::Key::CmdUnpin) << "\n"
               << "  list, ls           " << intl::t(intl::Key::CmdList) << "\n"
-              << "  list-remote, ls-remote " << intl::t(intl::Key::CmdListRemote) << "\n"
+              << "  list-remote, lsr   " << intl::t(intl::Key::CmdListRemote) << "\n"
               << "  current            " << intl::t(intl::Key::CmdCurrent) << "\n"
               << "  which              " << intl::t(intl::Key::CmdWhich) << "\n"
+              << "  run                " << intl::t(intl::Key::CmdRun) << "\n"
+              << "  exec               " << intl::t(intl::Key::CmdExec) << "\n"
+              << "  alias              " << intl::t(intl::Key::CmdAlias) << "\n"
+              << "  unalias            " << intl::t(intl::Key::CmdUnalias) << "\n"
+              << "  cache              " << intl::t(intl::Key::CmdCache) << "\n"
+              << "  setup              " << intl::t(intl::Key::CmdSetup) << "\n"
+              << "  doctor             " << intl::t(intl::Key::CmdDoctor) << "\n"
+              << "  ui                 " << intl::t(intl::Key::CmdUi) << "\n"
               << "  uninstall, rm, un  " << intl::t(intl::Key::CmdUninstall) << "\n"
               << "  version, -v        " << intl::t(intl::Key::CmdVersion) << "\n"
               << "  lang               " << intl::t(intl::Key::CmdLang) << "\n"
+              << "  dry-run            " << intl::t(intl::Key::CmdDryRun) << "\n"
               << "  help               Print this message or the help of the given subcommand(s)\n\n"
               << "Options:\n"
               << "      --json         Output structured JSON to stdout\n"
               << "  -y, --yes          Skip confirmation prompts\n"
               << "  -n, --dry-run      " << intl::t(intl::Key::CliDryRun) << "\n"
-              << "      --lang <LOCALE> " << intl::t(intl::Key::CliLang) << "\n"
               << "  -v, --version      " << intl::t(intl::Key::CmdVersion) << "\n"
               << "  -h, --help         Print help\n\n"
               << "Note: Running bare `" << ctx.bin_name << "` in an interactive terminal launches the TUI dashboard.\n";
