@@ -13,6 +13,10 @@ int run_version(const CliContext& ctx);
 int run_lang(const CliContext& ctx, const std::vector<std::string>& args);
 int run_which(const CliContext& ctx, const std::vector<std::string>& args);
 int run_uninstall(const CliContext& ctx, const std::vector<std::string>& args);
+int run_install(const CliContext& ctx, const std::vector<std::string>& args);
+int run_use(const CliContext& ctx, const std::vector<std::string>& args);
+int run_run(const CliContext& ctx, const std::vector<std::string>& args);
+int run_exec(const CliContext& ctx, const std::vector<std::string>& args);
 int run_help(const CliContext& ctx);
 
 } // namespace rose::commands

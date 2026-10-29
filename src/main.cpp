@@ -1,5 +1,7 @@
 #include "constants.hpp"
 #include "common/paths.hpp"
+#include "common/config.hpp"
+#include "common/process.hpp"
 #include "common/errors.hpp"
 #include "common/context.hpp"
 #include "intl/intl.hpp"
@@ -37,15 +39,34 @@ int main(int argc, char* argv[]) {
             auto tools = runtime_tools(r);
             for (auto t : tools) {
                 if (t == ctx.bin_name) {
+                    auto cfg = Config::load();
+                    auto def = cfg.default_version(runtime_name(r));
                     auto versions = list_installed_versions(r);
-                    if (versions.empty()) {
+                    std::string active_ver;
+                    if (def.has_value() && std::find(versions.begin(), versions.end(), *def) != versions.end()) {
+                        active_ver = *def;
+                    } else if (!versions.empty()) {
+                        active_ver = versions.back();
+                    } else {
                         Error err(Code::NotInstalled, "no installed version of runtime `" + std::string(runtime_name(r)) + "` for tool `" + ctx.bin_name + "`");
+                        err.help("run `rose install " + std::string(runtime_name(r)) + "` to install one");
                         ctx.output_error(err);
                         return 1;
                     }
-                    std::string target_tool = runtime_tool_path(r, versions.back(), ctx.bin_name).string();
-                    std::cout << "Shim auto-switching to " << target_tool << "\n";
-                    return 0;
+
+                    auto target_tool = runtime_tool_path(r, active_ver, ctx.bin_name);
+                    if (!std::filesystem::exists(target_tool)) {
+                        Error err(Code::NotInstalled, "tool `" + target_tool.string() + "` not found");
+                        ctx.output_error(err);
+                        return 1;
+                    }
+
+                    std::vector<std::string> forward_args;
+                    for (size_t i = 1; i < args.size(); ++i) {
+                        forward_args.push_back(args[i]);
+                    }
+                    auto prepend_dirs = runtime_version_path_dirs(r, active_ver);
+                    return process::spawn_and_forward(target_tool, forward_args, prepend_dirs);
                 }
             }
         }
@@ -58,6 +79,11 @@ int main(int argc, char* argv[]) {
 
     while (idx < args.size()) {
         const std::string& arg = args[idx];
+        if (!command.empty() && (command == "run" || command == "exec")) {
+            sub_args.push_back(arg);
+            idx++;
+            continue;
+        }
         if (arg == "--json") {
             ctx.json_mode = true;
             idx++;
@@ -117,42 +143,19 @@ int main(int argc, char* argv[]) {
     } else if (command == "uninstall" || command == "rm" || command == "un") {
         return commands::run_uninstall(ctx, sub_args);
     } else if (command == "install" || command == "i") {
-        if (sub_args.empty()) {
-            if (ctx.is_interactive() && !ctx.json_mode) {
-                return commands::run_dashboard(ctx);
-            }
-            Error err(Code::Unsupported, "install requires target version spec (e.g. node@20, bun, deno)");
-            ctx.output_error(err);
-            return 1;
+        if (sub_args.empty() && ctx.is_interactive() && !ctx.json_mode) {
+            return commands::run_dashboard(ctx);
         }
-        if (ctx.json_mode) {
-            ctx.output_success({
-                {"command", "install"},
-                {"target", sub_args[0]},
-                {"dry_run", ctx.dry_run}
-            });
-            return 0;
-        }
-        std::cout << (ctx.dry_run ? "[dry-run] " : "") << "Installing " << sub_args[0] << "...\n";
-        return 0;
+        return commands::run_install(ctx, sub_args);
     } else if (command == "use" || command == "default") {
-        if (sub_args.empty()) {
-            if (ctx.is_interactive() && !ctx.json_mode) {
-                return commands::run_dashboard(ctx);
-            }
-            Error err(Code::Unsupported, "use requires target version spec");
-            ctx.output_error(err);
-            return 1;
+        if (sub_args.empty() && ctx.is_interactive() && !ctx.json_mode) {
+            return commands::run_dashboard(ctx);
         }
-        if (ctx.json_mode) {
-            ctx.output_success({
-                {"command", "use"},
-                {"target", sub_args[0]}
-            });
-            return 0;
-        }
-        std::cout << "Switching active default to " << sub_args[0] << "\n";
-        return 0;
+        return commands::run_use(ctx, sub_args);
+    } else if (command == "run") {
+        return commands::run_run(ctx, sub_args);
+    } else if (command == "exec") {
+        return commands::run_exec(ctx, sub_args);
     } else if (command == "pin" || command == "unpin") {
         if (ctx.json_mode) {
             ctx.output_success({

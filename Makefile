@@ -21,11 +21,14 @@ SRCS = src/main.cpp \
        src/common/checksum.cpp \
        src/common/net.cpp \
        src/common/fs.cpp \
+       src/common/process.cpp \
        src/common/errors.cpp \
        src/intl/intl.cpp \
        src/runtimes/model.cpp \
        src/runtimes/spec.cpp \
        src/runtimes/index_cache.cpp \
+       src/runtimes/install.cpp \
+       src/runtimes/selection.cpp \
        src/commands/commands.cpp \
        src/commands/ui.cpp
 
@@ -35,11 +38,14 @@ LIB_SRCS = src/common/context.cpp \
            src/common/checksum.cpp \
            src/common/net.cpp \
            src/common/fs.cpp \
+           src/common/process.cpp \
            src/common/errors.cpp \
            src/intl/intl.cpp \
            src/runtimes/model.cpp \
            src/runtimes/spec.cpp \
            src/runtimes/index_cache.cpp \
+           src/runtimes/install.cpp \
+           src/runtimes/selection.cpp \
            src/commands/commands.cpp \
            src/commands/ui.cpp
 

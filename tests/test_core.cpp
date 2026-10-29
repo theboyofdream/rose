@@ -3,11 +3,14 @@
 #include "common/config.hpp"
 #include "common/checksum.hpp"
 #include "common/fs.hpp"
+#include "common/process.hpp"
 #include "common/errors.hpp"
 #include "common/context.hpp"
 #include "intl/intl.hpp"
 #include "runtimes/model.hpp"
 #include "runtimes/spec.hpp"
+#include "runtimes/install.hpp"
+#include "runtimes/selection.hpp"
 #include <miniz/miniz.h>
 #include <fstream>
 
@@ -215,6 +218,43 @@ void test_context() {
     std::cout << "[PASS] test_context (Agent-friendly noninteractive & confirmation)\n";
 }
 
+void test_phase4() {
+    // 1. Installer plan tests
+    auto p1 = installer::plan_install(Runtime::Node, Spec{SpecKind::Patch, 0, 0, "20.11.1"});
+    assert(p1.ok());
+    assert(p1.value().version == "20.11.1");
+    assert(p1.value().asset == "node-v20.11.1-win-x64.zip");
+    assert(p1.value().url.find("nodejs.org") != std::string::npos);
+    assert(p1.value().checksum_url.find("SHASUMS256.txt") != std::string::npos);
+
+    auto p2 = installer::plan_install(Runtime::Bun, Spec{SpecKind::Patch, 0, 0, "1.2.0"});
+    assert(p2.ok());
+    assert(p2.value().version == "1.2.0");
+    assert(p2.value().asset == "bun-windows-x64.zip");
+    assert(p2.value().url.find("github.com/oven-sh/bun") != std::string::npos);
+
+    auto p3 = installer::plan_install(Runtime::Deno, Spec{SpecKind::Patch, 0, 0, "2.0.0"});
+    assert(p3.ok());
+    assert(p3.value().version == "2.0.0");
+    assert(p3.value().asset == "deno-x86_64-pc-windows-msvc.zip");
+    assert(p3.value().url.find("github.com/denoland/deno") != std::string::npos);
+    assert(p3.value().checksum_url.find(".sha256sum") != std::string::npos);
+
+    // 2. Selection resolution tests
+    auto s1 = selection::resolve_prefer_installed(Runtime::Node, Spec{SpecKind::Patch, 0, 0, "20.11.1"}, false);
+    assert(s1.ok());
+    assert(s1.value() == "20.11.1");
+
+    // 3. Process execution and exit code forwarding
+    int code0 = process::spawn_and_forward("cmd.exe", {"/c", "exit 0"}, {});
+    assert(code0 == 0);
+
+    int code42 = process::spawn_and_forward("cmd.exe", {"/c", "exit 42"}, {});
+    assert(code42 == 42);
+
+    std::cout << "[PASS] test_phase4 (Installer Plan, Selection, & Process Spawning)\n";
+}
+
 int main() {
     std::cout << "Running Rose C++17 unit tests...\n";
     test_paths();
@@ -226,6 +266,7 @@ int main() {
     test_runtimes();
     test_specs();
     test_context();
+    test_phase4();
     std::cout << "All unit tests passed successfully!\n";
     return 0;
 }

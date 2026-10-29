@@ -4,12 +4,18 @@
 #include "runtimes/model.hpp"
 #include "runtimes/spec.hpp"
 #include "runtimes/index_cache.hpp"
+#include "runtimes/install.hpp"
+#include "runtimes/selection.hpp"
+#include "common/config.hpp"
+#include "common/process.hpp"
 #include "common/paths.hpp"
 
 #include <iostream>
 #include <iomanip>
 
 namespace rose::commands {
+
+namespace fs = std::filesystem;
 
 int run_list(const CliContext& ctx) {
     if (ctx.json_mode) {
@@ -118,17 +124,22 @@ int run_list_remote(const CliContext& ctx, const std::vector<std::string>& args)
 }
 
 int run_current(const CliContext& ctx) {
+    auto cfg = Config::load();
     if (ctx.json_mode) {
         nlohmann::json defaults_obj = nlohmann::json::object();
         for (Runtime r : ALL_RUNTIMES) {
+            auto def = cfg.default_version(runtime_name(r));
             auto versions = list_installed_versions(r);
             nlohmann::json rt_info;
-            if (versions.empty()) {
-                rt_info["version"] = nullptr;
-                rt_info["installed"] = false;
-            } else {
+            if (def.has_value()) {
+                rt_info["version"] = *def;
+                rt_info["installed"] = std::find(versions.begin(), versions.end(), *def) != versions.end();
+            } else if (!versions.empty()) {
                 rt_info["version"] = versions.back();
                 rt_info["installed"] = true;
+            } else {
+                rt_info["version"] = nullptr;
+                rt_info["installed"] = false;
             }
             defaults_obj[std::string(runtime_name(r))] = rt_info;
         }
@@ -138,12 +149,16 @@ int run_current(const CliContext& ctx) {
 
     std::cout << "Configured runtime defaults:\n";
     for (Runtime r : ALL_RUNTIMES) {
+        auto def = cfg.default_version(runtime_name(r));
         auto versions = list_installed_versions(r);
         std::cout << "  " << std::left << std::setw(6) << runtime_name(r) << ": ";
-        if (versions.empty()) {
-            std::cout << "(none installed)\n";
-        } else {
+        if (def.has_value()) {
+            bool is_installed = std::find(versions.begin(), versions.end(), *def) != versions.end();
+            std::cout << *def << " (" << (is_installed ? intl::t(intl::Key::VersionInstalled) : "not installed") << ")\n";
+        } else if (!versions.empty()) {
             std::cout << versions.back() << " (" << intl::t(intl::Key::VersionInstalled) << ")\n";
+        } else {
+            std::cout << "(none installed)\n";
         }
     }
     return 0;
@@ -339,6 +354,285 @@ int run_uninstall(const CliContext& ctx, const std::vector<std::string>& args) {
     }
 
     return 0;
+}
+
+int run_install(const CliContext& ctx, const std::vector<std::string>& args) {
+    if (args.empty()) {
+        Error err(Code::Unsupported, "install requires target version spec (e.g. node@20, bun, deno)");
+        ctx.output_error(err);
+        return 1;
+    }
+
+    if (ctx.dry_run) {
+        nlohmann::json dry_run_plans = nlohmann::json::array();
+        for (const auto& arg : args) {
+            auto parsed = TargetSpec::parse(arg);
+            if (!parsed.ok()) {
+                ctx.output_error(parsed.error());
+                return 1;
+            }
+
+            auto plan_res = installer::plan_install(parsed.value().runtime, parsed.value().spec);
+            if (!plan_res.ok()) {
+                ctx.output_error(plan_res.error());
+                return 1;
+            }
+
+            const auto& plan = plan_res.value();
+            if (ctx.json_mode) {
+                dry_run_plans.push_back({
+                    {"runtime", runtime_name(plan.runtime)},
+                    {"version", plan.version},
+                    {"asset", plan.asset},
+                    {"url", plan.url},
+                    {"cached", plan.cached},
+                    {"installed", plan.installed},
+                    {"dest", plan.dest.string()}
+                });
+            } else {
+                std::cout << "[dry-run] Plan for " << arg << ":\n"
+                          << "  Version: " << plan.version << "\n";
+                if (plan.installed) {
+                    std::cout << "  Status:  already installed (skip)\n";
+                } else {
+                    std::cout << "  Archive: " << plan.asset << "\n"
+                              << "  URL:     " << plan.url << "\n"
+                              << "  Cache:   " << (plan.cached ? "hit" : "miss") << "\n"
+                              << "  Dest:    " << plan.dest.string() << "\n";
+                }
+            }
+        }
+
+        if (ctx.json_mode) {
+            ctx.output_success({{"dry_run", true}, {"plans", dry_run_plans}});
+        }
+        return 0;
+    }
+
+    nlohmann::json json_installed = nlohmann::json::array();
+    nlohmann::json json_skipped = nlohmann::json::array();
+    size_t failed_count = 0;
+
+    for (const auto& arg : args) {
+        auto parsed = TargetSpec::parse(arg);
+        if (!parsed.ok()) {
+            ctx.output_error(parsed.error());
+            failed_count++;
+            continue;
+        }
+
+        auto plan_res = installer::plan_install(parsed.value().runtime, parsed.value().spec);
+        if (plan_res.ok() && plan_res.value().installed) {
+            if (ctx.json_mode) {
+                json_skipped.push_back({
+                    {"runtime", runtime_name(parsed.value().runtime)},
+                    {"version", plan_res.value().version},
+                    {"reason", "already installed"}
+                });
+            } else {
+                std::cout << runtime_name(parsed.value().runtime) << "@" << plan_res.value().version
+                          << " is already installed (" << plan_res.value().dest.string() << ")\n";
+            }
+            continue;
+        }
+
+        auto install_res = installer::install_version(ctx, parsed.value().runtime, parsed.value().spec);
+        if (!install_res.ok()) {
+            ctx.output_error(install_res.error());
+            failed_count++;
+            continue;
+        }
+
+        std::string installed_ver = install_res.value();
+        fs::path dest = runtime_version_dir(parsed.value().runtime, installed_ver);
+
+        if (ctx.json_mode) {
+            json_installed.push_back({
+                {"runtime", runtime_name(parsed.value().runtime)},
+                {"version", installed_ver},
+                {"path", dest.string()}
+            });
+        } else {
+            std::cout << "Installed " << runtime_name(parsed.value().runtime) << "@" << installed_ver
+                      << " to " << dest.string() << "\n";
+        }
+    }
+
+    if (ctx.json_mode) {
+        if (failed_count > 0 && json_installed.empty() && json_skipped.empty()) {
+            return 1;
+        }
+        ctx.output_success({
+            {"installed", json_installed},
+            {"skipped", json_skipped},
+            {"failed", failed_count}
+        });
+    } else if (failed_count > 0) {
+        std::cerr << failed_count << " of " << args.size() << " targets failed\n";
+    }
+
+    return failed_count > 0 ? 1 : 0;
+}
+
+int run_use(const CliContext& ctx, const std::vector<std::string>& args) {
+    if (args.empty()) {
+        Error err(Code::Unsupported, "use requires target version spec (e.g. node@20, bun, 20)");
+        ctx.output_error(err);
+        return 1;
+    }
+
+    auto parsed = TargetSpec::parse(args[0]);
+    if (!parsed.ok()) {
+        ctx.output_error(parsed.error());
+        return 1;
+    }
+
+    Runtime rt = parsed.value().runtime;
+    auto ver_res = selection::resolve_prefer_installed(rt, parsed.value().spec, parsed.value().bare_runtime);
+    if (!ver_res.ok()) {
+        ctx.output_error(ver_res.error());
+        return 1;
+    }
+
+    std::string version = ver_res.value();
+    fs::path vdir = runtime_version_dir(rt, version);
+    if (!fs::exists(vdir)) {
+        Error err(Code::NotInstalled, std::string(runtime_name(rt)) + "@" + version + " is not installed");
+        err.help("run `rose install " + std::string(runtime_name(rt)) + "@" + version + "` to install it first");
+        ctx.output_error(err);
+        return 1;
+    }
+
+    auto cfg = Config::load();
+    std::string old_ver = cfg.default_version(runtime_name(rt)).value_or("(none)");
+
+    if (ctx.dry_run) {
+        if (ctx.json_mode) {
+            ctx.output_success({
+                {"dry_run", true},
+                {"runtime", runtime_name(rt)},
+                {"old_version", old_ver},
+                {"new_version", version}
+            });
+            return 0;
+        }
+        std::cout << "[dry-run] default for " << runtime_name(rt) << ": " << old_ver << " -> " << version << "\n";
+        return 0;
+    }
+
+    cfg.set_default_version(runtime_name(rt), version);
+    if (!cfg.save()) {
+        Error err(Code::Store, "failed to save updated config to " + paths::config_path().string());
+        ctx.output_error(err);
+        return 1;
+    }
+
+    if (ctx.json_mode) {
+        ctx.output_success({
+            {"runtime", runtime_name(rt)},
+            {"version", version},
+            {"default", true}
+        });
+        return 0;
+    }
+
+    std::cout << "Default for " << runtime_name(rt) << " set to " << version << "\n";
+    return 0;
+}
+
+int run_run(const CliContext& ctx, const std::vector<std::string>& args) {
+    if (args.empty()) {
+        Error err(Code::Unsupported, "run requires target runtime spec and optional arguments (e.g. `rose run node -v`)");
+        ctx.output_error(err);
+        return 1;
+    }
+
+    auto parsed = TargetSpec::parse(args[0]);
+    if (!parsed.ok()) {
+        ctx.output_error(parsed.error());
+        return 1;
+    }
+
+    Runtime rt = parsed.value().runtime;
+    auto ver_res = selection::run_exec_version(rt, parsed.value().spec, parsed.value().bare_runtime);
+    if (!ver_res.ok()) {
+        ctx.output_error(ver_res.error());
+        return 1;
+    }
+
+    std::string version = ver_res.value();
+    fs::path vdir = runtime_version_dir(rt, version);
+    if (!fs::exists(vdir)) {
+        Error err(Code::NotInstalled, std::string(runtime_name(rt)) + "@" + version + " is not installed");
+        err.help("run `rose install " + std::string(runtime_name(rt)) + "@" + version + "` to install it");
+        ctx.output_error(err);
+        return 1;
+    }
+
+    fs::path exe = runtime_primary_tool_path(rt, version);
+    if (!fs::exists(exe)) {
+        Error err(Code::NotInstalled, "primary tool `" + exe.string() + "` not found");
+        ctx.output_error(err);
+        return 1;
+    }
+
+    std::vector<std::string> sub_args;
+    for (size_t i = 1; i < args.size(); ++i) {
+        if (i == 1 && args[i] == "--") continue;
+        sub_args.push_back(args[i]);
+    }
+
+    auto prepend_dirs = runtime_version_path_dirs(rt, version);
+    return process::spawn_and_forward(exe, sub_args, prepend_dirs);
+}
+
+int run_exec(const CliContext& ctx, const std::vector<std::string>& args) {
+    if (args.size() < 2) {
+        Error err(Code::Unsupported, "exec requires target runtime and command (e.g. `rose exec node -- npm -v`)");
+        ctx.output_error(err);
+        return 1;
+    }
+
+    auto parsed = TargetSpec::parse(args[0]);
+    if (!parsed.ok()) {
+        ctx.output_error(parsed.error());
+        return 1;
+    }
+
+    Runtime rt = parsed.value().runtime;
+    auto ver_res = selection::run_exec_version(rt, parsed.value().spec, parsed.value().bare_runtime);
+    if (!ver_res.ok()) {
+        ctx.output_error(ver_res.error());
+        return 1;
+    }
+
+    std::string version = ver_res.value();
+    fs::path vdir = runtime_version_dir(rt, version);
+    if (!fs::exists(vdir)) {
+        Error err(Code::NotInstalled, std::string(runtime_name(rt)) + "@" + version + " is not installed");
+        err.help("run `rose install " + std::string(runtime_name(rt)) + "@" + version + "` to install it");
+        ctx.output_error(err);
+        return 1;
+    }
+
+    size_t cmd_idx = 1;
+    if (cmd_idx < args.size() && args[cmd_idx] == "--") {
+        cmd_idx++;
+    }
+    if (cmd_idx >= args.size()) {
+        Error err(Code::Unsupported, "exec requires a command after target");
+        ctx.output_error(err);
+        return 1;
+    }
+
+    std::string cmd = args[cmd_idx];
+    std::vector<std::string> cmd_args;
+    for (size_t i = cmd_idx + 1; i < args.size(); ++i) {
+        cmd_args.push_back(args[i]);
+    }
+
+    auto prepend_dirs = runtime_version_path_dirs(rt, version);
+    return process::spawn_and_forward(cmd, cmd_args, prepend_dirs);
 }
 
 int run_help(const CliContext& ctx) {

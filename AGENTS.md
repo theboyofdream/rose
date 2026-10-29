@@ -2,9 +2,9 @@
 - Do not modify system.
 - Git commit follows connventational commit guide & shouldn't be too small or big.
 - All docs must be minimal, simpler, easy to digest, ASCII, with all details.
-- Maintain log of all discussion, learnings, dicisions, implementation and everything inside `docs/sessions.log` (append only) in below given format.
+- Maintain log of all discussion, learnings, dicisions, implementation and everything inside `docs/sessions.log` (append only) in below given format (Timestamp must be ISO 8601 UTC, e.g. `YYYY-MM-DDTHH:MM:SSZ`).
 `
-UTC-Timestamp
+YYYY-MM-DDTHH:MM:SSZ
 Title
 
 Body

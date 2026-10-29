@@ -1116,3 +1116,42 @@ User approved commit.
 - Added `un` alias to uninstall command alongside `rm`.
 - Added `NO_TUI=1` flag to Makefile for optional headless builds.
 - Added `test_context` unit test, bringing test suite to 9 passing tests.
+
+2026-10-29T10:30:00Z
+Feature: Implement Phase 4 runtime installation, version switching, process execution, and shims
+
+Implemented Phase 4 of the C++17 architecture migration:
+- Runtime Installation Engine (`src/runtimes/install.hpp`, `src/runtimes/install.cpp`):
+  - Asset resolution and URL building for Node (nodejs.org), Bun (GitHub releases), and Deno (GitHub releases).
+  - SHA-256 checksum verification against SHASUMS256.txt (Node/Bun) and .sha256sum sidecar format (Deno).
+  - Version-isolated archive caching under `<ROSE_HOME>/cache/dist/`.
+  - Staging and archive unpacking via miniz with root directory detection and atomic installation to `<ROSE_HOME>/versions/<runtime>/<version>`.
+  - Batch target installation with continue-on-error summary and dry-run preview planning (`plan_install`).
+  - NDJSON streaming events emitted on stderr (`downloading`, `verifying`, `extracting`, `installed`).
+- Installed-Preferred Version Selection (`src/runtimes/selection.hpp`, `src/runtimes/selection.cpp`):
+  - Resolves version specs (major, minor, patch, latest, LTS) preferring locally installed releases.
+  - Falls back to remote index resolution when not installed.
+  - Supports bare runtime targets preferring configured defaults from config.json.
+- Process Spawning & PATH Prepending (`src/common/process.hpp`, `src/common/process.cpp`):
+  - Windows CreateProcessW wrapper with robust argument escaping, PATH manipulation, and child exit code forwarding.
+- Commands (`src/commands/commands.hpp`, `src/commands/commands.cpp`, `src/main.cpp`):
+  - `rose install` / `rose i`: installs one or more targets with `--dry-run` and `--json` support.
+  - `rose use` / `rose default`: updates default version in `<ROSE_HOME>/config.json` with `--dry-run` and `--json` support.
+  - `rose run`: executes runtime binary with passed arguments and forwards exit code.
+  - `rose exec`: executes arbitrary command with version tool directories prepended to PATH.
+  - Shim dispatch: auto-switches and invokes target tool when binary name is node, npm, npx, bun, bunx, or deno.
+- Unit Tests (`tests/test_core.cpp`):
+  - Added `test_phase4` covering installer planning, version selection, and process spawning with exit code forwarding.
+  - All 10 unit test suites passing clean under `make test`.
+
+2026-10-29T10:35:00Z
+Committed: Phase 4 runtime installation, version switching, process execution, and ISO 8601 log standard
+
+User approved commit.
+- Implemented runtime installation engine for Node, Bun, and Deno with SHA-256 verification and miniz extraction.
+- Implemented installed-preferred version selection and defaults management in config.json.
+- Implemented process execution with PATH prepending (run, exec) and shim auto-switching.
+- Standardized log timestamp requirement to ISO 8601 UTC in AGENTS.md.
+- Verified test suite: all 10 tests green.
+
+
