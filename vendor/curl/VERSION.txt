@@ -1,7 +1,0 @@
-curl=8.11.1
-openssl=3.3.2
-toolchain=mingw
-arch=x64
-link=shared
-tools=curl.exe
-mingw_prefix=/mingw64
