@@ -1,8 +1,12 @@
-/target
+/.agent
+/.zig-cache
+/zig-out
 /build
 /dist
-/rose.exe
-/test_runner.exe
-*.tmp
-*.o
+*.exe
 *.dll
+*.o
+*.obj
+*.pdb
+*.lib
+*.tmp

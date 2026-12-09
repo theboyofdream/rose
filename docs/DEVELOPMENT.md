@@ -1,59 +1,28 @@
 # Development
 
-Contributor notes for rose. User-facing usage is in [USAGE.md](USAGE.md); the
-pitch and quick start are in [README.md](../README.md); the design is in
-[ARCHITECTURE.md](ARCHITECTURE.md).
+Contributor notes for rose.
 
 ## Status
 
-Modern C++17 single-binary implementation with FTXUI terminal dashboard,
-libcurl networking, miniz decompression, BCrypt SHA-256 verification, and
-nlohmann::json configuration.
+Zig 0.17.0 single-binary implementation (< 1 MB, zero external DLLs).
+Uses native Windows WinHTTP for TLS/OS certs on Windows and `std.http.Client` on POSIX.
+All core CLI commands (`install`, `uninstall`, `use`, `list`, `list-remote`, `current`, `which`, `run`, `exec`, `pin`, `unpin`, `alias`, `unalias`, `cache`, `setup`, `doctor`, `version`, `help`) and shims (`node`, `npm`, `npx`, `corepack`, `pnpm`, `yarn`, `bun`, `bunx`, `deno`) are implemented.
 
-All CLI commands (install, use, run, exec, list, list-remote, current, which,
-uninstall, alias, unalias, cache, setup, doctor, pin, unpin, version, lang,
-and bare TUI dashboard) are implemented.
-
-## Build
-
-Rose uses a Makefile with Clang targeting Windows (`--target=x86_64-w64-windows-gnu`):
+## Build & E2E Tests
 
 ```sh
-# Build dist/rose.exe with all bundled runtime dependencies
-make
+# Build release binary (<= 1 MB) -> zig-out/bin/rose.exe
+zig run scripts/build.zig
 
-# Run the 11 unit test suites
-make test
+# Run E2E tests against the built binary (isolated temp data dir)
+zig run scripts/e2e.zig
 
-# Build headless binary without FTXUI terminal dashboard
-make NO_TUI=1
-
-# Clean build and dist directories
-make clean
+# Run dev command in an isolated temp data dir
+zig run scripts/dev.zig -- --help
 ```
 
-All build deliverables are emitted to `dist/` (`dist/rose.exe` and runtime DLLs),
-while intermediate build objects and test runners are contained in `build/`.
+## Data Layout
 
-## Data layout
-
-All state lives under `ROSE_HOME` (default `~/.rose`): `versions/`, `cache/`,
-`tmp/`, and `config.json`. No install scripts, no runtime dependencies.
-
-## Language
-
-The interface language is a saved setting in `<ROSE_HOME>/config.json`; there
-are no language environment variables. Set it once and every later run uses
-it:
-
-```sh
-rose lang           # print active interface language
-rose lang en        # activate and save `en`
-```
-
-Any use of `rose lang <LOCALE>` is saved (canonical tag: `en`).
-Startup reads the saved `language` from `config.json` and falls back to `en`. An unknown tag
-fails with `ROSE-E1004` and leaves the saved value untouched.
-
-Only `en` ships today; [src-layout.md](src-layout.md#language) explains how
-to add a locale.
+No `ROSE_HOME` env var is required. Standard user-level OS directories are used:
+- Windows: `%LOCALAPPDATA%\rose\` (`versions/`, `globals/`, `bin/`, `cache/`, `tmp/`, `config.json`)
+- POSIX: `$XDG_DATA_HOME/rose/` or `~/.local/share/rose/`

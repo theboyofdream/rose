@@ -1267,3 +1267,72 @@ User approved commit.
 
 
 
+
+2026-10-29T19:18:00Z
+Status: Audit of pending features and roadmap milestones
+
+Reviewed codebase state, completed phases (M0-M3, Phase 1-5), and identified remaining roadmap items:
+- M4 Windows Hardening: .cmd stubs in bin directory, hardlink-first shim deployment, sharing violation retry, installer packaging (winget/scoop/installer).
+- M5 TUI & Polish: Inline version pickers, diff consent screen for interactive pin, multi-bar install progress bar, shell env hooks (`rose env`).
+- M6 Interoperability: `rose migrate-from` for importing versions from nvm-windows/volta/fnm without redownloading, volta.node compatibility.
+- Test Suite: Extended integration test suite covering the 18 "Volta Traps" regression scenarios from ARCHITECTURE.md section 9.
+- Localization: Additional language catalogs beyond en.
+
+2026-10-29T19:36:00Z
+Docs: Add Multi-OS milestone to roadmap timeline
+
+Added M7 (Multi-OS: Linux & macOS) to ARCHITECTURE.md milestone timeline and DEVELOPMENT.md:
+- Scope: POSIX process spawning (`posix_spawnp`), signal forwarding, Unix paths (`~/.rose`, XDG), portable SHA-256 hashing, `.tar.gz`/`.tar.xz` unpackers, symlink shims (`chmod +x`), curl installer, Homebrew tap.
+- Exit criteria: Native builds on Linux (x64/arm64) and macOS (Intel/Apple Silicon), CI green across bash, zsh, and fish.
+
+2026-10-29T19:40:00Z
+Strategy: Official ecosystem recommendation target and acceptance roadmap
+
+Defined strategic objective to become the default runtime installer recommended by official Node.js, Bun, and Deno websites:
+- Added Section 1.1 to ARCHITECTURE.md outlining acceptance criteria:
+  - Node.js (nodejs.org): Cross-platform parity, zero shell startup lag, official mirror/proxy support, SHA-256 validation, Corepack/pnpm passthrough safety.
+  - Bun (bun.sh): Sub-2ms shim latency, first-class bunx argv[0] dispatching, native Windows/macOS/Linux support.
+  - Deno (deno.com): Single-binary zero-config distribution, .deno-version and deno.json detection, permission flag passthrough.
+- Added Milestone M8 (Ecosystem recommendation) to ARCHITECTURE.md timeline covering latency benchmarks, security audits, and upstream documentation PRs.
+
+2026-10-29T19:46:00Z
+Architecture: Security and vulnerability auditing roadmap
+
+Added vulnerability scanning support (pkg audits, OSV scan, runtime CVE checks) to roadmap:
+- Added Section 6.5 (`rose audit` / `rose scan`) to ARCHITECTURE.md:
+  - Runtime CVE/EOL audit: evaluates active and installed Node, Bun, and Deno versions against OSV advisories and official security releases.
+  - Package lockfile audit: directly parses lockfiles (package-lock.json, pnpm-lock.yaml, bun.lock, yarn.lock, deno.lock) and queries the OSV.dev batch API.
+  - Doctor & CI integration: surfaces vulnerabilities in doctor diagnostics and supports --json and --severity filtering.
+  - Zero shim overhead: isolated strictly to CLI subcommands; no execution latency penalty on shims.
+- Added Milestone M9 (Security & audits) to ARCHITECTURE.md timeline.
+- Updated USAGE.md command map.
+
+2026-12-09T11:05:00Z
+Rewrite rose in Zig 0.17.0 (<1 MB single binary) and add E2E tests
+
+- Replaced C++17 codebase, Makefile, vendor/, and OpenSSL/libcurl DLLs with Zig 0.17.0 (`build.zig` + `src/*.zig`), producing a 692,224-byte (~676 KB) standalone `rose.exe` with zero external DLLs.
+- Fixed HTTPS/TLS on Windows via WinHTTP (`src/common/http.zig`), `.cmd` script forwarding via `cmd.exe /c` (`src/common/process.zig`), project-pin resolution in shims (`src/runtimes/selection.zig`), and `pnpm`/`yarn` shims via Node/Corepack (`src/main.zig`, `src/runtimes/model.zig`).
+- Configured standard user-level storage (`%LOCALAPPDATA%\rose` on Windows, XDG on POSIX) without requiring `ROSE_HOME`, plus `globals/` prefixes (`NPM_CONFIG_PREFIX`, `PNPM_HOME`, `BUN_INSTALL`, `DENO_INSTALL_ROOT`).
+- Added E2E test suite (`tests/e2e.ps1`) and updated `.gitignore` and `AGENTS.md`. Verified `zig build test`, `zig build --release=small` (692,224 bytes), and `tests/e2e.ps1` passing in an isolated temp directory without modifying the host system.
+
+
+2026-12-09T11:10:00Z
+Update all docs for Zig rewrite and keep agent artifacts in .agent/
+
+- Rewrote README.md, docs/USAGE.md, docs/ARCHITECTURE.md, and docs/src-layout.md in minimal ASCII matching the Zig 0.17.0 codebase and standard OS user-level paths.
+- Added rule to AGENTS.md requiring all agent-generated plans, reports, and walkthroughs to live inside .agent/ (gitignored).
+- Copied implementation_plan.md and walkthrough.md into .agent/.
+
+
+2026-12-09T11:27:30Z
+Replace PowerShell scripts with cross-platform Zig scripts
+
+- Replaced scripts/*.ps1 and tests/e2e.ps1 with Zig scripts: scripts/build.zig, scripts/dev.zig, scripts/e2e.zig, and scripts/README.md.
+- Updated docs/DEVELOPMENT.md, docs/src-layout.md, and AGENTS.md.
+- Verified `zig run scripts/e2e.zig` passes all 6 E2E checks in an isolated temp directory.
+
+
+2026-12-09T11:27:58Z
+Add scripts/log_session.zig helper
+
+- Added scripts/log_session.zig to auto-format UTC ISO 8601 timestamps and append entries to docs/sessions.log.

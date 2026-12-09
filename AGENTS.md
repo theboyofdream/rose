@@ -1,12 +1,14 @@
-- Each feature, bug, chore should be implemented one at a time & should not be commited unless user says.
-- Do not modify system.
-- Git commit follows connventational commit guide & shouldn't be too small or big.
-- All docs must be minimal, simpler, easy to digest, ASCII, with all details.
-- Maintain log of all discussion, learnings, dicisions, implementation and everything inside `docs/sessions.log` (append only) in below given format (Timestamp must be ISO 8601 UTC, e.g. `YYYY-MM-DDTHH:MM:SSZ`).
-`
-YYYY-MM-DDTHH:MM:SSZ
-Title
+- One task at a time; never commit unless asked.
+- Do not modify the host system.
+- Use Conventional Commits, sized reasonably.
+- Keep docs minimal, simple, ASCII, and complete.
+- Tests must be E2E against the built binary (no small unit tests).
+- Use `scripts/` for build/test/dev commands (add reusable ones there instead of guessing).
+- Store all agent-generated files (plans, reports, walkthroughs) in `.agent/` (gitignored).
+- Append all sessions (decisions, learnings, changes) to `docs/sessions.log` in UTC ISO 8601:
+  ```
+  YYYY-MM-DDTHH:MM:SSZ
+  Title
 
-Body
-
-`
+  Body
+  ```

@@ -1,56 +1,42 @@
 # rose
 
-A JavaScript runtime version manager for **Node, Bun, and Deno** in a single
-executable. Volta-style runtime architecture with nvm-style commands.
+A fast, single-binary (< 1 MB) JS runtime and package manager version manager
+for **Node, Bun, and Deno**, written in Zig.
 
 ## Features
 
-- One executable for node, bun, and deno - no install scripts, no runtime
-  dependencies, no shell hooks.
-- nvm-style commands: `install`/`i`, `use`, `uninstall`/`rm`/`un`,
-  `list`/`ls`, `list-remote`/`lsr`, `current`, `which`, `run`, `exec`,
-  `alias`.
-- Project pinning: `pin`/`unpin` write the selected version into the project's
-  own config with a diff and explicit consent.
-- Self-uninstall: `rose uninstall self` removes the binary and everything in
-  `ROSE_HOME`, after a confirmation.
-- Batch targets: `rose install node@20 bun@1.2`; a failure does not stop the
-  rest.
-- `--dry-run` previews installs, removals, config writes, and cache cleanup
-  without downloading or changing anything.
-- Global defaults per runtime, using the same resolution rules for every tool.
-- Interface language saved in rose's own config - no environment variables.
-- Cross-platform: Windows, macOS, and Linux.
+- Single native executable (~676 KB), zero external DLLs or runtime deps.
+- Manages **node**, **bun**, and **deno** (`install`, `uninstall`, `use`, `list`,
+  `list-remote`, `current`, `which`, `run`, `exec`, `pin`, `unpin`, `alias`,
+  `unalias`, `cache`, `setup`, `doctor`).
+- Shims for `node`, `npm`, `npx`, `corepack`, `pnpm`, `yarn`, `bun`, `bunx`,
+  and `deno` (`pnpm`/`yarn` route via Node/Corepack or installed globals).
+- Auto-switches on project pins (`.node-version`, `.nvmrc`, `.bun-version`,
+  `.deno-version`, `package.json`), falling back to global default, then latest
+  installed.
+- Persistent global package prefixes (`globals/`) injected automatically for
+  `npm -g`, `pnpm -g`, `bun -g`, and `deno install -g`.
+- Standard user-level OS storage (`%LOCALAPPDATA%\rose` on Windows,
+  `~/.local/share/rose` on POSIX) -- no custom env vars needed.
 
-## Quick start
+## Quick Start
 
 ```sh
-rose install node@20        # or: rose install lts
-rose install bun@1.2
-rose install deno
-rose install node@20 bun@1.2   # several targets at once
-rose --dry-run install node@24  # preview: no download, no writes
-rose use 20                 # set the global node default
-rose pin node@20.11.1       # write it into the project, after a diff
-rose unpin node             # remove what pin wrote
-rose list                   # installed versions
-rose list-remote 20         # available versions
-rose run node --version
-rose exec 20 -- node -v
+rose install node@20 bun@1.2 deno
+rose --dry-run install node@20
+rose use node@20
+rose setup
+rose list
+rose list-remote node
+rose pin node@20
+rose run node@20 -v
+rose exec node@20 -- npm -v
 ```
-
-State lives in one `ROSE_HOME` directory (default `~/.rose`).
-Every command and variation is listed in [docs/USAGE.md](docs/USAGE.md).
-
-Status: early development. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for
-build steps and what is still in progress.
 
 ## Docs
 
-- [docs/USAGE.md](docs/USAGE.md) - command reference, targets, exit codes
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - design, shims, resolution,
-  error taxonomy, milestones
-- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) - build, status, data layout,
-  language
-- [docs/src-layout.md](docs/src-layout.md) - source tree and module rules
+- [docs/USAGE.md](docs/USAGE.md) - command reference and target specs
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - design, shims, resolution, error codes
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) - build, E2E tests, data layout
+- [docs/src-layout.md](docs/src-layout.md) - Zig source tree layout
 - [docs/sessions.log](docs/sessions.log) - decisions and implementation log
