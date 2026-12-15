@@ -1357,3 +1357,13 @@ Permanent regressions added as offline section [8/8] in scripts/e2e.zig (fake ru
 Verified Linux runtime in WSL; macOS cross-builds only
 
 Ran x86_64-linux build under Ubuntu 24.04 (WSL2) in isolated /tmp/rose-test sandbox: 23/24 checks pass (single FAIL was harness checking only line 1 of --help). Verified on POSIX: fake runtime list/current/which/run/alias/exec, exit-code forwarding, setup shim exec bits + shim dispatch, POSIX profile PATH setup (marker written once to fake .profile/.zshrc, idempotent), tar.gz Node install over std.http from localhost mirror including exec-bit preservation, and tar-slip rejection. macOS cannot run here: x86_64/aarch64 macOS cross-builds clean (724KB/721KB; linux x64 765KB, arm64 693KB) and share the tested POSIX paths, but darwin asset selection and Gatekeeper/quarantine are untested; setup profile candidates (.profile/.zshrc) may miss macOS zsh .zprofile. Details: .agent/linux-test.sh
+
+2026-12-15T12:05:47Z
+Single persisted PATH entry, persistent rose copy, uninstall-self PATH scrub
+
+wireShims now persists only <data_dir>/bin (globals/bin injected at runtime, never persisted); setup removes leftover persisted globals/bin segments (registry on Windows, marker block on POSIX) via new removeUserPathEntries. Live machine verified: user PATH 37->36 entries, only rose globals\bin removed. ensureShims also installs a persistent rose copy into bin/ (skipped when already running from there), so setup run from a downloaded/built exe leaves a working rose after that exe is deleted; doctor shims_ok includes the rose copy. uninstall self now scrubs persisted PATH entries after deleting the data root (dry-run reports it). Removed silent ./.rose cwd-relative fallback in Paths.initDefault (now error.NoHomeDirectory). Break harness 80/80, full E2E passes, linux cross-build clean. README rewritten as landing page incl. updated quick start.
+
+2026-12-15T12:27:43Z
+Globals injection/shim completeness + BEHAVIOR.md spec
+
+Fixed missing global bin dirs in injected PATH (npm prefix root on Windows / prefix/bin on POSIX, deno bin) and added generic global-tool shims: setup scans global prefixes and mints bin/ shims that forward to real global binaries with owning-runtime env; stale generic shims pruned on wiring (byte-identical-to-rose files only). Verified with real sandbox: cowsay installed globally under Node 20.11.1 runs under Node 22.11.0 pin and via rose exec. Break harness 84/84, full E2E passes, Linux/WSL global-shim checks pass. Added docs/BEHAVIOR.md as the behavior spec (storage, resolution, shims/PATH, globals-across-version-switch incl. native ABI ERR_DLOPEN_FAILED semantics, lifecycle delegation, env injection, config/errors/exit codes, limitations) and linked it from README.

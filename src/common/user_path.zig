@@ -68,6 +68,46 @@ pub fn mergePathList(
     return .{ .value = try out.toOwnedSlice(allocator), .changed = changed };
 }
 
+/// Remove any segment of `existing` equal to an entry in `to_remove`.
+/// Used to clean up paths rose used to persist but no longer adds
+/// (e.g. globals/bin -- shims inject it per-invocation instead).
+pub fn removePathListEntries(
+    allocator: std.mem.Allocator,
+    existing: []const u8,
+    sep: u8,
+    to_remove: []const []const u8,
+    case_insensitive: bool,
+) !MergeResult {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    var changed = false;
+    var it = std.mem.splitScalar(u8, existing, sep);
+    var first = true;
+    while (it.next()) |seg| {
+        var drop = false;
+        for (to_remove) |entry| {
+            if (entryEquals(seg, entry, case_insensitive)) {
+                drop = true;
+                break;
+            }
+        }
+        if (drop) {
+            changed = true;
+            continue;
+        }
+        if (!first) try out.append(allocator, sep);
+        first = false;
+        try out.appendSlice(allocator, seg);
+    }
+    if (!changed) {
+        // Preserve the original value verbatim (incl. odd separators).
+        return .{ .value = try allocator.dupe(u8, existing), .changed = false };
+    }
+    return .{ .value = try out.toOwnedSlice(allocator), .changed = true };
+}
+
+const posix_marker = "# rose setup: shim PATH";
+
 pub const EnsureResult = struct {
     /// True when the persisted user PATH was actually modified.
     added: bool = false,
@@ -90,6 +130,67 @@ pub fn ensureUserPath(
     return ensureUserPathPosix(allocator, io, environ_map, dirs);
 }
 
+/// Remove `dirs` from the persisted user PATH (cleanup for entries rose used
+/// to add but no longer does). No-op when nothing matches. On POSIX the
+/// rose marker block is removed entirely; callers re-add wanted dirs via
+/// `ensureUserPath`.
+pub fn removeUserPathEntries(
+    allocator: std.mem.Allocator,
+    io: Io,
+    environ_map: *const std.process.Environ.Map,
+    dirs: []const []const u8,
+) !EnsureResult {
+    if (pathSetupSkipped(environ_map)) return .{ .skipped = true };
+    if (builtin.os.tag == .windows) return removeUserPathEntriesWindows(allocator, dirs);
+    return removeUserPathEntriesPosix(allocator, io, environ_map);
+}
+
+fn removeUserPathEntriesPosix(
+    allocator: std.mem.Allocator,
+    io: Io,
+    environ_map: *const std.process.Environ.Map,
+) !EnsureResult {
+    const home = environ_map.get("HOME") orelse return error.UserPathFailed;
+    if (home.len == 0) return error.UserPathFailed;
+
+    var removed_any = false;
+    for ([_][]const u8{ ".profile", ".zshrc" }) |name| {
+        const file_path = try std.fs.path.join(allocator, &.{ home, name });
+        defer allocator.free(file_path);
+        const existing = Io.Dir.cwd().readFileAlloc(io, file_path, allocator, .limited(1024 * 1024)) catch continue;
+        defer allocator.free(existing);
+
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(allocator);
+        var changed = false;
+        var lines = std.mem.splitScalar(u8, existing, '\n');
+        var skip_next_export = false;
+        var first_line = true;
+        while (lines.next()) |line| {
+            const is_marker = std.mem.eql(u8, std.mem.trim(u8, line, " \t\r"), posix_marker);
+            if (is_marker) {
+                changed = true;
+                skip_next_export = true;
+                continue;
+            }
+            if (skip_next_export) {
+                skip_next_export = false;
+                if (std.mem.startsWith(u8, std.mem.trim(u8, line, " \t"), "export PATH=")) {
+                    continue;
+                }
+            }
+            if (!first_line) try out.append(allocator, '\n');
+            first_line = false;
+            try out.appendSlice(allocator, line);
+        }
+        if (changed) {
+            try Io.Dir.cwd().writeFile(io, .{ .sub_path = file_path, .data = out.items });
+            removed_any = true;
+        }
+    }
+    return .{ .added = removed_any };
+}
+
 fn ensureUserPathPosix(
     allocator: std.mem.Allocator,
     io: Io,
@@ -108,7 +209,7 @@ fn ensureUserPathPosix(
     const block = try std.fmt.allocPrint(allocator, "# rose setup: shim PATH\nexport PATH=\"{s}:$PATH\"\n", .{joined.items});
     defer allocator.free(block);
 
-    const marker = "# rose setup: shim PATH";
+    const marker = posix_marker;
     var added = false;
 
     const candidates = [_][]const u8{ ".profile", ".zshrc" };
@@ -230,16 +331,44 @@ fn ensureUserPathWindows(allocator: std.mem.Allocator, dirs: []const []const u8)
     defer allocator.free(merged.value);
     if (!merged.changed) return .{};
 
-    const data = try std.unicode.utf8ToUtf16LeAllocZ(allocator, merged.value);
+    try setUserPathWindows(allocator, hkey, name.ptr, value_type, merged.value);
+    return .{ .added = true };
+}
+
+fn setUserPathWindows(allocator: std.mem.Allocator, hkey: ?win.HKEY, name: [*:0]const u16, value_type: u32, value: []const u8) !void {
+    const data = try std.unicode.utf8ToUtf16LeAllocZ(allocator, value);
     defer allocator.free(data);
     // REG_SZ/REG_EXPAND_SZ are NUL-terminated: include the sentinel in cbData.
-    const rc_set = win.RegSetValueExW(hkey, name.ptr, 0, value_type, @ptrCast(data.ptr), @intCast((data.len + 1) * 2));
+    const rc_set = win.RegSetValueExW(hkey, name, 0, value_type, @ptrCast(data.ptr), @intCast((data.len + 1) * 2));
     if (rc_set != win.error_success) return error.UserPathFailed;
 
     const env_name = try std.unicode.utf8ToUtf16LeAllocZ(allocator, "Environment");
     defer allocator.free(env_name);
     _ = win.SendMessageTimeoutW(win.hwnd_broadcast, win.wm_settingchange, 0, @intCast(@intFromPtr(env_name.ptr)), win.smto_abortifhung, 5000, null);
+}
 
+fn removeUserPathEntriesWindows(allocator: std.mem.Allocator, dirs: []const []const u8) !EnsureResult {
+    const sub_key = try std.unicode.utf8ToUtf16LeAllocZ(allocator, "Environment");
+    defer allocator.free(sub_key);
+
+    var hkey: ?win.HKEY = null;
+    const rc_open = win.RegOpenKeyExW(win.hkcu, sub_key.ptr, 0, win.key_query_value | win.key_set_value, &hkey);
+    if (rc_open != win.error_success or hkey == null) return error.UserPathFailed;
+    defer _ = win.RegCloseKey(hkey);
+
+    const name = try std.unicode.utf8ToUtf16LeAllocZ(allocator, "Path");
+    defer allocator.free(name);
+
+    const existing_pv = try queryPathValue(allocator, hkey, name.ptr);
+    defer allocator.free(existing_pv.value);
+    var value_type = existing_pv.value_type;
+    if (value_type != win.reg_sz and value_type != win.reg_expand_sz) value_type = win.reg_expand_sz;
+
+    const cleaned = try removePathListEntries(allocator, existing_pv.value, ';', dirs, true);
+    defer allocator.free(cleaned.value);
+    if (!cleaned.changed) return .{};
+
+    try setUserPathWindows(allocator, hkey, name.ptr, value_type, cleaned.value);
     return .{ .added = true };
 }
 

@@ -235,7 +235,7 @@ pub fn compareSemver(a: []const u8, b: []const u8) std.math.Order {
 }
 
 pub const RuntimeEnv = struct {
-    prepend: [3][]const u8,
+    prepend: [5][]const u8,
     npm_prefix: []const u8,
     pnpm_home: []const u8,
     bun_install: []const u8,
@@ -280,14 +280,91 @@ pub fn buildRuntimeEnv(
 
     const globals_bin = try p.globalsBinDir(allocator);
     const bun_bin = try std.fs.path.join(allocator, &.{ bun_install, "bin" });
+    // npm global bins: prefix root on Windows, $prefix/bin on POSIX.
+    // deno global bins: $DENO_INSTALL_ROOT/bin. Both must be injected or
+    // globally installed tools cannot be found by name.
+    const npm_bin = if (builtin.os.tag == .windows)
+        try p.globalsDir(allocator, "node")
+    else
+        try std.fs.path.join(allocator, &.{ npm_prefix, "bin" });
+    const deno_bin = try std.fs.path.join(allocator, &.{ deno_install, "bin" });
 
     return .{
-        .prepend = .{ rt_bin, globals_bin, bun_bin },
+        .prepend = .{ rt_bin, globals_bin, bun_bin, npm_bin, deno_bin },
         .npm_prefix = npm_prefix,
         .pnpm_home = pnpm_home,
         .bun_install = bun_install,
         .deno_install = deno_install,
     };
+}
+
+pub const GlobalBinDir = struct { dir: []const u8, runtime: Runtime };
+
+/// Directories where globally installed executable tools land, paired with
+/// the runtime that manages them (for env injection when forwarding).
+/// Caller owns the slice and every `dir` string.
+pub fn globalBinDirs(allocator: std.mem.Allocator, p: paths_mod.Paths) ![]GlobalBinDir {
+    const node_prefix = try p.globalsDir(allocator, "node");
+    errdefer allocator.free(node_prefix);
+    const node_bin_owned: []const u8 = if (builtin.os.tag == .windows) node_prefix else blk: {
+        const b = try std.fs.path.join(allocator, &.{ node_prefix, "bin" });
+        allocator.free(node_prefix);
+        break :blk b;
+    };
+    errdefer allocator.free(node_bin_owned);
+
+    const globals_bin = try p.globalsBinDir(allocator);
+    errdefer allocator.free(globals_bin);
+
+    const bun_root = try p.globalsDir(allocator, "bun");
+    errdefer allocator.free(bun_root);
+    const bun_bin = try std.fs.path.join(allocator, &.{ bun_root, "bin" });
+    errdefer allocator.free(bun_bin);
+
+    const deno_root = try p.globalsDir(allocator, "deno");
+    errdefer allocator.free(deno_root);
+    const deno_bin = try std.fs.path.join(allocator, &.{ deno_root, "bin" });
+    errdefer allocator.free(deno_bin);
+
+    const out = try allocator.alloc(GlobalBinDir, 4);
+    out[0] = .{ .dir = node_bin_owned, .runtime = .node };
+    out[1] = .{ .dir = globals_bin, .runtime = .node };
+    out[2] = .{ .dir = bun_bin, .runtime = .bun };
+    out[3] = .{ .dir = deno_bin, .runtime = .deno };
+    return out;
+}
+
+pub const GlobalTool = struct { path: []const u8, runtime: Runtime };
+
+/// Find a globally installed tool by bare name (e.g. a `prettier` installed
+/// with `npm i -g`) across all global prefixes. Caller owns `path`.
+pub fn findGlobalTool(
+    allocator: std.mem.Allocator,
+    io: Io,
+    p: paths_mod.Paths,
+    stem: []const u8,
+) !?GlobalTool {
+    const dirs = try globalBinDirs(allocator, p);
+    defer {
+        for (dirs) |d| allocator.free(d.dir);
+        allocator.free(dirs);
+    }
+    const exts: []const []const u8 = if (builtin.os.tag == .windows)
+        &.{ ".exe", ".cmd", ".bat", "" }
+    else
+        &.{""};
+    for (dirs) |d| {
+        for (exts) |ext| {
+            const fname = try std.fmt.allocPrint(allocator, "{s}{s}", .{ stem, ext });
+            defer allocator.free(fname);
+            const cand = try std.fs.path.join(allocator, &.{ d.dir, fname });
+            if (pathExists(io, cand) and !pathIsDir(io, cand)) {
+                return .{ .path = cand, .runtime = d.runtime };
+            }
+            allocator.free(cand);
+        }
+    }
+    return null;
 }
 
 test "semver compare" {

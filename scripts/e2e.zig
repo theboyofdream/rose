@@ -304,6 +304,14 @@ pub fn main(init: std.process.Init) !u8 {
         // Windows: cmd.exe quote-breakout through a .cmd shim must be rejected
         if (builtin.os.tag == .windows) {
             _ = try runChecked(allocator, io, &env, null, &.{ rose_exe, "setup" });
+            try check(pathExists(io, try std.fs.path.join(allocator, &.{ rose_root, "bin", "rose.exe" })), "setup installs persistent rose copy in bin");
+            // generic global-tool shim: fake npm-global tool gets a bin/ shim
+            const gdir = try std.fs.path.join(allocator, &.{ rose_root, "globals", "node" });
+            try Io.Dir.cwd().createDirPath(io, gdir);
+            try writeBytes(io, try std.fs.path.join(allocator, &.{ gdir, "globaltool.cmd" }), "@echo off\r\necho GLOBALTOOL %*\r\n");
+            _ = try runChecked(allocator, io, &env, null, &.{ rose_exe, "setup" });
+            const gt_out = try runChecked(allocator, io, &env, null, &.{ try std.fs.path.join(allocator, &.{ rose_root, "bin", "globaltool.exe" }), "hello" });
+            try check(std.mem.indexOf(u8, gt_out, "GLOBALTOOL") != null, "global tool shim forwards");
             const shim_npm8 = try std.fs.path.join(allocator, &.{ rose_root, "bin", "npm.exe" });
             const inj_marker = try std.fs.path.join(allocator, &.{ temp_abs, "injected.txt" });
             const inj = try runCapture(allocator, io, &env, temp_abs, &.{ shim_npm8, "a\" & echo INJ > injected.txt & \"b" });

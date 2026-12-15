@@ -50,9 +50,14 @@ rose help                       Print help
 
 `rose setup` creates shims in `<data_dir>/bin/`:
 `node`, `npm`, `npx`, `corepack`, `pnpm`, `yarn`, `bun`, `bunx`, `deno`.
+It also installs a persistent copy of `rose` itself into `bin/`, so the
+downloaded/built executable can be deleted afterwards and `rose` still
+resolves via the PATH entry. `rose uninstall self` removes the data dir
+and scrubs the persisted PATH entry again.
 
 `rose setup` (and the first successful `rose install` / `rose use`) also adds
-`<data_dir>/bin` and `<data_dir>/globals/bin` to your user `PATH`:
+only `<data_dir>/bin` to your user `PATH` (`globals/bin` is injected into the
+environment of shimmed processes at runtime, not persisted):
 
 - Windows: user `Path` in the registry (`HKCU\Environment`), for new terminals.
 - POSIX: a marker-guarded `export PATH=...` line in `~/.profile`
@@ -60,7 +65,7 @@ rose help                       Print help
 
 Restart your terminal afterwards so the new `PATH` applies; a running shell
 cannot be changed by a child process. For the current PowerShell terminal
-only: `$env:PATH = "<data_dir>\bin;<data_dir>\globals\bin;" + $env:PATH`.
+only: `$env:PATH = "<data_dir>\bin;" + $env:PATH`.
 
 Set `ROSE_SKIP_PATH_SETUP=1` to create shims without touching the user
 `PATH` (used by tests/CI).

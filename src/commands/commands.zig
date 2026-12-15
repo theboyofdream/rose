@@ -125,7 +125,20 @@ fn currentPathHas(ctx: *const CliContext, entry: []const u8) bool {
     return user_path_mod.pathListContains(path_env, path_sep, entry, path_case_insensitive);
 }
 
-/// Copy this executable into <data_dir>/bin under every managed tool name.
+/// True when both paths resolve to the same file (used to avoid copying the
+/// running binary onto itself when setup is invoked from <data_dir>/bin).
+fn samePathFile(io: Io, allocator: std.mem.Allocator, a: []const u8, b: []const u8) bool {
+    if (std.ascii.eqlIgnoreCase(a, b)) return true;
+    const ra = Io.Dir.cwd().realPathFileAlloc(io, a, allocator) catch return false;
+    defer allocator.free(ra);
+    const rb = Io.Dir.cwd().realPathFileAlloc(io, b, allocator) catch return false;
+    defer allocator.free(rb);
+    return std.ascii.eqlIgnoreCase(ra, rb);
+}
+
+/// Copy this executable into <data_dir>/bin under every managed tool name,
+/// plus as `rose` itself -- so the copy the user downloaded/built can be
+/// deleted afterwards and `rose` still resolves via the persisted PATH entry.
 fn ensureShims(ctx: *const CliContext) !void {
     const bin_dir = try ctx.paths.binDir(ctx.allocator);
     defer ctx.allocator.free(bin_dir);
@@ -148,6 +161,81 @@ fn ensureShims(ctx: *const CliContext) !void {
             try Io.Dir.cwd().copyFile(self_exe, Io.Dir.cwd(), target, ctx.io, .{});
         }
     }
+    // Persistent `rose` copy in bin/ (skip when already running from there:
+    // copying a running executable onto itself fails on Windows).
+    const rose_name = try std.fmt.allocPrint(ctx.allocator, "{s}{s}", .{ constants.app_name, ext });
+    defer ctx.allocator.free(rose_name);
+    const rose_target = try std.fs.path.join(ctx.allocator, &.{ bin_dir, rose_name });
+    defer ctx.allocator.free(rose_target);
+    if (!samePathFile(ctx.io, ctx.allocator, self_exe, rose_target)) {
+        try Io.Dir.cwd().copyFile(self_exe, Io.Dir.cwd(), rose_target, ctx.io, .{});
+    }
+
+    // Generic shims for globally installed tools (npm/pnpm/bun/deno -g):
+    // one copy per discovered bin name, so bare names resolve through the
+    // single persisted PATH entry. Dispatch forwards to the real global
+    // binary (see findGlobalTool). Best effort per entry.
+    const gdirs = model.globalBinDirs(ctx.allocator, ctx.paths) catch return;
+    defer {
+        for (gdirs) |g| ctx.allocator.free(g.dir);
+        ctx.allocator.free(gdirs);
+    }
+    var found_stems: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (found_stems.items) |s| ctx.allocator.free(s);
+        found_stems.deinit(ctx.allocator);
+    }
+    for (gdirs) |g| {
+        var dir = Io.Dir.cwd().openDir(ctx.io, g.dir, .{ .iterate = true }) catch continue;
+        defer dir.close(ctx.io);
+        var dit = dir.iterate();
+        while (dit.next(ctx.io) catch null) |entry| {
+            if (entry.kind != .file and entry.kind != .sym_link) continue;
+            const stem = std.fs.path.stem(entry.name);
+            if (stem.len == 0) continue;
+            if (model.runtimeForTool(stem) != null) continue;
+            if (std.ascii.eqlIgnoreCase(stem, constants.app_name)) continue;
+            found_stems.append(ctx.allocator, ctx.allocator.dupe(u8, stem) catch continue) catch continue;
+            const fname = std.fmt.allocPrint(ctx.allocator, "{s}{s}", .{ stem, ext }) catch continue;
+            defer ctx.allocator.free(fname);
+            const target = std.fs.path.join(ctx.allocator, &.{ bin_dir, fname }) catch continue;
+            defer ctx.allocator.free(target);
+            Io.Dir.cwd().copyFile(self_exe, Io.Dir.cwd(), target, ctx.io, .{}) catch {};
+        }
+    }
+
+    // Prune stale generic shims (global tool uninstalled since last setup):
+    // a file in bin/ byte-identical to this binary whose stem is neither a
+    // managed tool, rose itself, nor a currently discovered global tool.
+    // Foreign files that merely live in bin/ are left untouched.
+    {
+        const self_bytes = Io.Dir.cwd().readFileAlloc(ctx.io, self_exe, ctx.allocator, .limited(8 * 1024 * 1024)) catch return;
+        defer ctx.allocator.free(self_bytes);
+        var bin_dir_handle = Io.Dir.cwd().openDir(ctx.io, bin_dir, .{ .iterate = true }) catch return;
+        defer bin_dir_handle.close(ctx.io);
+        var bit = bin_dir_handle.iterate();
+        while (bit.next(ctx.io) catch null) |entry| {
+            if (entry.kind != .file) continue;
+            const stem = std.fs.path.stem(entry.name);
+            if (model.runtimeForTool(stem) != null) continue;
+            if (std.ascii.eqlIgnoreCase(stem, constants.app_name)) continue;
+            var is_found = false;
+            for (found_stems.items) |fs| {
+                if (std.ascii.eqlIgnoreCase(fs, stem)) {
+                    is_found = true;
+                    break;
+                }
+            }
+            if (is_found) continue;
+            const cand = std.fs.path.join(ctx.allocator, &.{ bin_dir, entry.name }) catch continue;
+            defer ctx.allocator.free(cand);
+            const cand_bytes = Io.Dir.cwd().readFileAlloc(ctx.io, cand, ctx.allocator, .limited(8 * 1024 * 1024)) catch continue;
+            defer ctx.allocator.free(cand_bytes);
+            if (std.mem.eql(u8, cand_bytes, self_bytes)) {
+                Io.Dir.cwd().deleteFile(ctx.io, cand) catch {};
+            }
+        }
+    }
 }
 
 const WireResult = struct {
@@ -158,8 +246,10 @@ const WireResult = struct {
     on_path_now: bool = false,
 };
 
-/// Create shims (best effort) and persist <data_dir>/bin + globals/bin on
-/// the user PATH so tools like `bun` resolve in new terminals.
+/// Create shims (best effort) and persist only <data_dir>/bin on the user
+/// PATH so tools like `bun` resolve in new terminals. globals/bin is
+/// injected per-invocation by the shims, not persisted; remove it from the
+/// persisted PATH if an older rose put it there.
 fn wireShims(ctx: *const CliContext) WireResult {
     var res: WireResult = .{};
 
@@ -173,7 +263,9 @@ fn wireShims(ctx: *const CliContext) WireResult {
     };
     res.on_path_now = currentPathHas(ctx, bin_dir);
 
-    const ur = user_path_mod.ensureUserPath(ctx.allocator, ctx.io, ctx.environ_map, &.{ bin_dir, globals_bin }) catch {
+    _ = user_path_mod.removeUserPathEntries(ctx.allocator, ctx.io, ctx.environ_map, &.{globals_bin}) catch {};
+
+    const ur = user_path_mod.ensureUserPath(ctx.allocator, ctx.io, ctx.environ_map, &.{bin_dir}) catch {
         res.failed = true;
         return res;
     };
@@ -186,15 +278,13 @@ fn printWireNote(ctx: *const CliContext, res: WireResult) !void {
     if (ctx.json_mode) return;
     const bin_dir = try ctx.paths.binDir(ctx.allocator);
     defer ctx.allocator.free(bin_dir);
-    const globals_bin = try ctx.paths.globalsBinDir(ctx.allocator);
-    defer ctx.allocator.free(globals_bin);
 
     if (res.added) {
-        try ctx.out.print("Added {s}{c}{s} to your user PATH. Restart your terminal to use node/bun/deno directly.\n", .{ bin_dir, path_sep, globals_bin });
+        try ctx.out.print("Added {s} to your user PATH. Restart your terminal to use node/bun/deno directly.\n", .{bin_dir});
     } else if (res.skipped) {
-        try ctx.out.print("PATH setup skipped (ROSE_SKIP_PATH_SETUP is set). Add {s} and {s} to your PATH, then restart your terminal.\n", .{ bin_dir, globals_bin });
+        try ctx.out.print("PATH setup skipped (ROSE_SKIP_PATH_SETUP is set). Add {s} to your PATH, then restart your terminal.\n", .{bin_dir});
     } else if (res.failed) {
-        try ctx.out.print("Could not update your user PATH automatically. Add {s} and {s} to your PATH, then restart your terminal (run `rose setup` for details).\n", .{ bin_dir, globals_bin });
+        try ctx.out.print("Could not update your user PATH automatically. Add {s} to your PATH, then restart your terminal (run `rose setup` for details).\n", .{bin_dir});
     } else if (!res.on_path_now) {
         try ctx.out.print("Shims ready in {s}. Restart your terminal so the updated PATH applies.\n", .{bin_dir});
     }
@@ -343,14 +433,21 @@ pub fn runUninstall(ctx: *const CliContext, args: []const []const u8) !u8 {
                 .detail = args[1],
             });
         }
+        const bin_dir = try ctx.paths.binDir(ctx.allocator);
+        defer ctx.allocator.free(bin_dir);
+        const globals_bin = try ctx.paths.globalsBinDir(ctx.allocator);
+        defer ctx.allocator.free(globals_bin);
+
         if (ctx.dry_run) {
             if (ctx.json_mode) {
                 try printJsonObject(ctx, &.{
                     .{ .key = "dry_run", .value = "true" },
                     .{ .key = "would_remove", .value = ctx.paths.root },
+                    .{ .key = "would_remove_path_entry", .value = bin_dir },
                 });
             } else {
                 try ctx.out.print("[dry-run] would remove {s}\n", .{ctx.paths.root});
+                try ctx.out.print("[dry-run] would also remove {s} from your user PATH\n", .{bin_dir});
             }
             return 0;
         }
@@ -361,10 +458,20 @@ pub fn runUninstall(ctx: *const CliContext, args: []const []const u8) !u8 {
                 .detail = ctx.paths.root,
             });
         };
+        // Scrub the PATH entries setup persisted (best effort; a no-op in
+        // tests via ROSE_SKIP_PATH_SETUP). Running from the bin/ copy is
+        // fine: the directory tree is already gone at this point.
+        const path_cleaned = user_path_mod.removeUserPathEntries(ctx.allocator, ctx.io, ctx.environ_map, &.{ bin_dir, globals_bin }) catch null;
         if (ctx.json_mode) {
-            try printJsonObject(ctx, &.{.{ .key = "removed", .value = ctx.paths.root }});
+            try printJsonObject(ctx, &.{
+                .{ .key = "removed", .value = ctx.paths.root },
+                .{ .key = "path_entry_removed", .value = if (path_cleaned) |r| (if (r.added) bin_dir else "") else "" },
+            });
         } else {
             try ctx.out.print("Removed {s}\n", .{ctx.paths.root});
+            if (path_cleaned) |r| {
+                if (r.added) try ctx.out.print("Removed {s} from your user PATH.\n", .{bin_dir});
+            }
         }
         return 0;
     }
@@ -1031,7 +1138,7 @@ pub fn runSetup(ctx: *const CliContext, args: []const []const u8) !u8 {
                 .{ .key = "globals_bin", .value = globals_bin },
             });
         } else {
-            try ctx.out.print("[dry-run] would create shims in {s} and add {s}{c}{s} to your user PATH\n", .{ bin_dir, bin_dir, path_sep, globals_bin });
+            try ctx.out.print("[dry-run] would create shims in {s} and add {s} to your user PATH\n", .{ bin_dir, bin_dir });
         }
         return 0;
     }
@@ -1058,23 +1165,23 @@ pub fn runSetup(ctx: *const CliContext, args: []const []const u8) !u8 {
         return 0;
     }
 
-    try ctx.out.print("Shims ready in: {s}\nGlobal packages bin: {s}\n", .{ bin_dir, globals_bin });
+    try ctx.out.print("Shims ready in: {s}\nGlobal packages bin: {s} (injected by shims at runtime; not added to PATH)\n", .{ bin_dir, globals_bin });
 
     if (res.skipped) {
-        try ctx.out.print("PATH setup skipped (ROSE_SKIP_PATH_SETUP is set). Add both directories to your PATH manually:\n  {s}\n  {s}\n", .{ bin_dir, globals_bin });
+        try ctx.out.print("PATH setup skipped (ROSE_SKIP_PATH_SETUP is set). Add this directory to your PATH manually:\n  {s}\n", .{bin_dir});
     } else if (res.failed) {
-        try ctx.out.print("Could not update your user PATH automatically. Add both directories to your PATH manually:\n  {s}\n  {s}\n", .{ bin_dir, globals_bin });
+        try ctx.out.print("Could not update your user PATH automatically. Add this directory to your PATH manually:\n  {s}\n", .{bin_dir});
     } else if (res.added) {
-        try ctx.out.writeAll("Added both directories to your user PATH.\n");
+        try ctx.out.print("Added {s} to your user PATH.\n", .{bin_dir});
     } else {
-        try ctx.out.writeAll("Both directories are already on your user PATH.\n");
+        try ctx.out.writeAll("The shim directory is already on your user PATH.\n");
     }
 
     if (!res.on_path_now) {
         if (builtin.os.tag == .windows) {
-            try ctx.out.print("For this terminal only (PowerShell):\n  $env:PATH = \"{s};{s};\" + $env:PATH\n", .{ bin_dir, globals_bin });
+            try ctx.out.print("For this terminal only (PowerShell):\n  $env:PATH = \"{s};\" + $env:PATH\n", .{bin_dir});
         } else {
-            try ctx.out.print("For this terminal only:\n  export PATH=\"{s}:{s}:$PATH\"\n", .{ bin_dir, globals_bin });
+            try ctx.out.print("For this terminal only:\n  export PATH=\"{s}:$PATH\"\n", .{bin_dir});
         }
         try ctx.out.writeAll("Restart your terminal for PATH changes to take effect.\n");
     }
@@ -1090,9 +1197,10 @@ pub fn runDoctor(ctx: *const CliContext, args: []const []const u8) !u8 {
     defer ctx.allocator.free(globals_bin);
 
     const on_bin = currentPathHas(ctx, bin_dir);
-    const on_globals = currentPathHas(ctx, globals_bin);
     const persisted_bin = user_path_mod.persistedUserPathContains(ctx.allocator, ctx.io, ctx.environ_map, bin_dir);
-    const persisted_globals = user_path_mod.persistedUserPathContains(ctx.allocator, ctx.io, ctx.environ_map, globals_bin);
+    // Older rose persisted globals/bin on PATH too; shims inject it at
+    // runtime now, so a persisted entry is a leftover to clean up via setup.
+    const leftover_globals = user_path_mod.persistedUserPathContains(ctx.allocator, ctx.io, ctx.environ_map, globals_bin);
 
     const ext = if (builtin.os.tag == .windows) ".exe" else "";
     var shims_ok = true;
@@ -1104,6 +1212,14 @@ pub fn runDoctor(ctx: *const CliContext, args: []const []const u8) !u8 {
             defer ctx.allocator.free(shim);
             if (!model.pathExists(ctx.io, shim)) shims_ok = false;
         }
+    }
+
+    {
+        const rose_name = try std.fmt.allocPrint(ctx.allocator, "{s}{s}", .{ constants.app_name, ext });
+        defer ctx.allocator.free(rose_name);
+        const rose_copy = try std.fs.path.join(ctx.allocator, &.{ bin_dir, rose_name });
+        defer ctx.allocator.free(rose_copy);
+        if (!model.pathExists(ctx.io, rose_copy)) shims_ok = false;
     }
 
     var cfg_ok = true;
@@ -1129,9 +1245,9 @@ pub fn runDoctor(ctx: *const CliContext, args: []const []const u8) !u8 {
         try errors.writeJsonString(ctx.out, ctx.paths.root);
         try ctx.out.writeAll(",\"config_ok\":");
         try ctx.out.writeAll(if (cfg_ok) "true" else "false");
-        try ctx.out.print(",\"bin_on_path\":{s},\"globals_bin_on_path\":{s}", .{
+        try ctx.out.print(",\"bin_on_path\":{s},\"leftover_globals_on_path\":{s}", .{
             if (on_bin or persisted_bin) "true" else "false",
-            if (on_globals or persisted_globals) "true" else "false",
+            if (leftover_globals) "true" else "false",
         });
         try ctx.out.print(",\"shims_ok\":{s},\"installed\":{{", .{if (shims_ok) "true" else "false"});
         for (model.Runtime.all, 0..) |rt, ri| {
@@ -1153,17 +1269,16 @@ pub fn runDoctor(ctx: *const CliContext, args: []const []const u8) !u8 {
         if (on_bin or persisted_bin) "OK" else "WARN",
         if (on_bin) bin_dir else if (persisted_bin) "on user PATH (restart terminal to apply)" else "not found on PATH",
     });
-    try ctx.out.print("  [{s}] PATH shims (globals/bin): {s}\n", .{
-        if (on_globals or persisted_globals) "OK" else "WARN",
-        if (on_globals) globals_bin else if (persisted_globals) "on user PATH (restart terminal to apply)" else "not found on PATH",
-    });
+    if (leftover_globals) {
+        try ctx.out.print("  [WARN] Leftover PATH entry (globals/bin): {s} - run `rose setup` to remove it (shims inject it at runtime)\n", .{globals_bin});
+    }
     try ctx.out.print("  [{s}] Shim files: {s}\n", .{
         if (shims_ok) "OK" else "WARN",
         if (shims_ok) bin_dir else "missing - run `rose setup`",
     });
-    if ((!on_bin and !persisted_bin) or (!on_globals and !persisted_globals) or !shims_ok) {
+    if ((!on_bin and !persisted_bin) or !shims_ok) {
         try ctx.out.print("  Run `rose setup` to create shims and add them to your PATH, then restart your terminal.\n", .{});
-    } else if (!on_bin or !on_globals) {
+    } else if (!on_bin) {
         try ctx.out.print("  Shims are on your user PATH; restart your terminal to apply.\n", .{});
     }
 

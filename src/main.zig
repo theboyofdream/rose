@@ -90,6 +90,24 @@ fn runMain(
     // 1. Shim dispatch: if invoked as node, npm, npx, corepack, pnpm, yarn, bun, bunx, deno
     if (!std.ascii.eqlIgnoreCase(bin_name, "rose")) {
         const rt = model.runtimeForTool(bin_name) orelse {
+            // Generic global-tool shim (created by setup for tools installed
+            // via npm/pnpm/bun/deno -g): forward to the real global binary
+            // with the owning runtime's environment injected.
+            if (try model.findGlobalTool(allocator, io, p, bin_name)) |gt| {
+                defer allocator.free(gt.path);
+                var cfg = try config.Config.load(allocator, io, p);
+                defer cfg.deinit(allocator);
+                const cwd = try std.process.currentPathAlloc(io, allocator);
+                defer allocator.free(cwd);
+                const fwd: []const []const u8 = if (args.len > 1) args[1..] else &.{};
+                if (try selection.resolveActiveInstalled(allocator, io, p, &cfg, cwd, gt.runtime)) |active| {
+                    defer allocator.free(active);
+                    var env = try model.buildRuntimeEnv(allocator, p, gt.runtime, active);
+                    defer env.deinit(allocator);
+                    return process.spawnAndForward(allocator, io, init.environ_map, gt.path, fwd, env.injection());
+                }
+                return process.spawnAndForward(allocator, io, init.environ_map, gt.path, fwd, .{});
+            }
             const e: errors.AppError = .{
                 .code = .unsupported,
                 .title = "unknown tool name (not a rose shim)",

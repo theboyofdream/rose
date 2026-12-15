@@ -33,7 +33,10 @@ pub const Paths = struct {
                 }
             }
         }
-        return .{ .root = try std.fs.path.join(allocator, &.{ ".", ".rose" }) };
+        // No usable home/data env vars: fail loudly instead of silently
+        // creating a per-working-directory ./.rose root whose contents
+        // "vanish" whenever rose runs from a different directory.
+        return error.NoHomeDirectory;
     }
 
     pub fn join(self: Paths, allocator: std.mem.Allocator, parts: []const []const u8) ![]const u8 {

@@ -27,9 +27,10 @@ spawnAndForward():
   Fallback: if pnpm/yarn is missing, invoke `corepack <tool>`
 ```
 
-`setup` (and successful `install`/`use`) create the shims and persist
-`<data_dir>/bin` + `<data_dir>/globals/bin` on the user PATH so shims resolve
-by bare name in new terminals: Windows user `Path` registry value
+`setup` (and successful `install`/`use`) create the shims and persist only
+`<data_dir>/bin` on the user PATH so shims resolve by bare name in new
+terminals (`globals/bin` is injected per-invocation by the shims; setup
+removes any persisted leftover entry): Windows user `Path` registry value
 (`HKCU\Environment`, `WM_SETTINGCHANGE` broadcast), POSIX shell profiles
 (marker-guarded `export` line). `ROSE_SKIP_PATH_SETUP=1` opts out.
 
