@@ -25,7 +25,7 @@ for **Node, Bun, and Deno**, written in Zig.
 rose install node@20 bun@1.2 deno
 rose --dry-run install node@20
 rose use node@20
-rose setup
+rose setup   # create shims and add them to your user PATH (restart terminal after)
 rose list
 rose list-remote node
 rose pin node@20

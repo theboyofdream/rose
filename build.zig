@@ -16,6 +16,11 @@ pub fn build(b: *std.Build) void {
         .root_module = root_mod,
     });
 
+    if (target.result.os.tag == .windows) {
+        root_mod.linkSystemLibrary("advapi32", .{});
+        root_mod.linkSystemLibrary("user32", .{});
+    }
+
     b.installArtifact(exe);
 
     const run_step = b.step("run", "Run rose");

@@ -31,26 +31,28 @@ pub const InstallPlan = struct {
 };
 
 fn getAssetName(allocator: std.mem.Allocator, rt: model.Runtime, version: []const u8) ![]const u8 {
-    // Currently Windows x64 zip; POSIX can be expanded with .tar.gz/.zip
+    const arm = builtin.cpu.arch == .aarch64;
     return switch (rt) {
         .node => if (builtin.os.tag == .windows)
-            std.fmt.allocPrint(allocator, "node-v{s}-win-x64.zip", .{version})
+            std.fmt.allocPrint(allocator, "node-v{s}-win-{s}.zip", .{ version, if (arm) "arm64" else "x64" })
         else if (builtin.os.tag == .macos)
-            std.fmt.allocPrint(allocator, "node-v{s}-darwin-x64.tar.gz", .{version})
+            std.fmt.allocPrint(allocator, "node-v{s}-darwin-{s}.tar.gz", .{ version, if (arm) "arm64" else "x64" })
         else
-            std.fmt.allocPrint(allocator, "node-v{s}-linux-x64.tar.gz", .{version}),
+            std.fmt.allocPrint(allocator, "node-v{s}-linux-{s}.tar.gz", .{ version, if (arm) "arm64" else "x64" }),
         .bun => if (builtin.os.tag == .windows)
-            allocator.dupe(u8, "bun-windows-x64.zip")
+            allocator.dupe(u8, if (arm) "bun-windows-arm64.zip" else "bun-windows-x64.zip")
         else if (builtin.os.tag == .macos)
-            allocator.dupe(u8, "bun-darwin-x64.zip")
+            allocator.dupe(u8, if (arm) "bun-darwin-aarch64.zip" else "bun-darwin-x64.zip")
         else
-            allocator.dupe(u8, "bun-linux-x64.zip"),
+            allocator.dupe(u8, if (arm) "bun-linux-aarch64.zip" else "bun-linux-x64.zip"),
         .deno => if (builtin.os.tag == .windows)
+            // Deno does not publish a windows-aarch64 zip; the x86_64 build
+            // runs under emulation on ARM64 Windows.
             allocator.dupe(u8, "deno-x86_64-pc-windows-msvc.zip")
         else if (builtin.os.tag == .macos)
-            allocator.dupe(u8, "deno-x86_64-apple-darwin.zip")
+            allocator.dupe(u8, if (arm) "deno-aarch64-apple-darwin.zip" else "deno-x86_64-apple-darwin.zip")
         else
-            allocator.dupe(u8, "deno-x86_64-unknown-linux-gnu.zip"),
+            allocator.dupe(u8, if (arm) "deno-aarch64-unknown-linux-gnu.zip" else "deno-x86_64-unknown-linux-gnu.zip"),
     };
 }
 
@@ -89,15 +91,30 @@ pub fn planInstall(
     environ_map: *const std.process.Environ.Map,
     rt: model.Runtime,
     spec: spec_mod.Spec,
+    write_cache: bool,
 ) !InstallPlan {
     const version = blk: {
         if (spec.kind == .patch) {
+            // Exact versions bypass the index so offline installs work from a
+            // bare URL. But when a fresh cached index is available, use it to
+            // reject versions that do not exist (keeps --dry-run honest).
+            const cache_path = try p.indexCachePath(allocator, rt.name());
+            defer allocator.free(cache_path);
+            if (index_cache.readFreshCache(allocator, io, cache_path)) |cached| {
+                defer cached.deinit(allocator);
+                if (spec_mod.resolveVersion(spec, cached.items) == null) {
+                    return error.VersionNotFound;
+                }
+            }
             break :blk try allocator.dupe(u8, spec.text);
         }
-        const idx = try index_cache.getIndex(allocator, io, p, environ_map, rt, false);
+        const idx = try index_cache.getIndexEx(allocator, io, p, environ_map, rt, false, write_cache);
         defer idx.deinit(allocator);
 
         const resolved = spec_mod.resolveVersion(spec, idx.items) orelse return error.VersionNotFound;
+        // Defense against a poisoned/malicious index: a resolved version must
+        // never escape versions/<runtime>/ when joined into paths/URLs.
+        if (!model.isVersionName(resolved)) return error.VersionNotFound;
         break :blk try allocator.dupe(u8, resolved);
     };
     errdefer allocator.free(version);
@@ -123,6 +140,11 @@ pub fn planInstall(
     const dist_file = try std.fs.path.join(allocator, &.{ dist_dir, dist_name });
     errdefer allocator.free(dist_file);
 
+    // "Installed" means the primary executable is actually present -- an
+    // empty or partial directory at dest must be repaired by reinstalling.
+    const primary_exe = try model.runtimeToolPath(allocator, io, p, rt, version, rt.primaryTool());
+    defer allocator.free(primary_exe);
+
     return .{
         .runtime = rt,
         .version = version,
@@ -131,7 +153,7 @@ pub fn planInstall(
         .checksum_url = chk_url,
         .dest = dest,
         .dist_file = dist_file,
-        .installed = model.pathExists(io, dest),
+        .installed = model.pathIsDir(io, dest) and model.pathExists(io, primary_exe),
         .cached = model.pathExists(io, dist_file),
     };
 }
@@ -142,7 +164,7 @@ fn verifyArchive(allocator: std.mem.Allocator, io: Io, rt: model.Runtime, archiv
 
     return switch (rt) {
         .node, .bun => archive_mod.verifyNodeStyleChecksum(io, archive_file, asset, chk_text),
-        .deno => archive_mod.verifyDenoStyleChecksum(io, archive_file, chk_text),
+        .deno => archive_mod.verifyDenoStyleChecksum(io, archive_file, asset, chk_text),
     };
 }
 
@@ -177,7 +199,7 @@ pub fn installFromPlan(allocator: std.mem.Allocator, io: Io, p: paths_mod.Paths,
     Io.Dir.cwd().deleteTree(io, staging_dir) catch {};
     defer Io.Dir.cwd().deleteTree(io, staging_dir) catch {};
 
-    try archive_mod.extractZip(io, plan.dist_file, staging_dir);
+    try archive_mod.extractArchive(io, plan.dist_file, staging_dir);
 
     // Find inner root directory for Node/Bun zip archives
     var src_dir: []const u8 = staging_dir;
@@ -212,4 +234,13 @@ pub fn installFromPlan(allocator: std.mem.Allocator, io: Io, p: paths_mod.Paths,
 
     Io.Dir.cwd().deleteTree(io, plan.dest) catch {};
     try Io.Dir.rename(Io.Dir.cwd(), src_dir, Io.Dir.cwd(), plan.dest, io);
+
+    // Verify the archive actually contained a runnable runtime before
+    // declaring success (guards the single-subdir heuristic above).
+    const primary_exe = try model.runtimeToolPath(allocator, io, p, plan.runtime, plan.version, plan.runtime.primaryTool());
+    defer allocator.free(primary_exe);
+    if (!model.pathExists(io, primary_exe)) {
+        Io.Dir.cwd().deleteTree(io, plan.dest) catch {};
+        return error.InvalidArchive;
+    }
 }

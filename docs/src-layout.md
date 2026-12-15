@@ -14,6 +14,7 @@ src/
     http.zig                  # WinHTTP (Windows) & std.http.Client (POSIX)
     archive.zig               # SHA-256 verification & std.zip extraction
     process.zig               # PATH/env injection & .cmd/.bat forwarding
+    user_path.zig             # Persist shim dirs on user PATH (registry/profiles)
   runtimes/
     model.zig                 # Runtime enum, tool paths, semver sort, global env
     spec.zig                  # TargetSpec parsing & index version matching

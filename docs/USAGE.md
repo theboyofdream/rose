@@ -15,11 +15,13 @@ Targets accept `<runtime>@<version>`, bare `<runtime>` (latest), or bare
 
 ## Global Flags
 
-- `--json` - structured JSON output
+- `--json` - structured JSON output (one JSON object per command/target)
 - `-y, --yes` - skip confirmation prompts
 - `-n, --dry-run` - preview actions without modifying disk
-- `-v, --version` - print version
-- `-h, --help` - print help
+- `-v, --version` - print version (only effective before the command)
+- `-h, --help` - print help (only effective before the command)
+- `--` - stop option parsing; the next argument is taken as the command
+  (or as a literal positional argument after the command)
 
 ## Commands
 
@@ -38,7 +40,7 @@ rose unpin [runtime]            Remove project pin file
 rose alias [name target]        List or save a version alias
 rose unalias <name>             Remove a saved alias
 rose cache <dir|clean>          Print or clean cache directory
-rose setup                      Create shims in bin/ and print PATH instructions
+rose setup                      Create shims in bin/ and add them to your user PATH
 rose doctor                     Check data dir, PATH shims, and installed counts
 rose version                    Print version
 rose help                       Print help
@@ -46,8 +48,19 @@ rose help                       Print help
 
 ## Shims
 
-Running `rose setup` creates shims in `<data_dir>/bin/`:
+`rose setup` creates shims in `<data_dir>/bin/`:
 `node`, `npm`, `npx`, `corepack`, `pnpm`, `yarn`, `bun`, `bunx`, `deno`.
 
-Add `<data_dir>/bin` and `<data_dir>/globals/bin` to your `PATH` to use them
-directly. `rose setup` does not modify your system registry or shell profiles.
+`rose setup` (and the first successful `rose install` / `rose use`) also adds
+`<data_dir>/bin` and `<data_dir>/globals/bin` to your user `PATH`:
+
+- Windows: user `Path` in the registry (`HKCU\Environment`), for new terminals.
+- POSIX: a marker-guarded `export PATH=...` line in `~/.profile`
+  (and `~/.zshrc` when that file exists).
+
+Restart your terminal afterwards so the new `PATH` applies; a running shell
+cannot be changed by a child process. For the current PowerShell terminal
+only: `$env:PATH = "<data_dir>\bin;<data_dir>\globals\bin;" + $env:PATH`.
+
+Set `ROSE_SKIP_PATH_SETUP=1` to create shims without touching the user
+`PATH` (used by tests/CI).

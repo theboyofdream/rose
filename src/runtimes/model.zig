@@ -136,6 +136,42 @@ pub fn pathExists(io: Io, path: []const u8) bool {
     return true;
 }
 
+pub fn pathIsDir(io: Io, path: []const u8) bool {
+    var d = Io.Dir.cwd().openDir(io, path, .{}) catch return false;
+    defer d.close(io);
+    const st = d.stat(io) catch return false;
+    return st.kind == .directory;
+}
+
+/// True when `name` looks like a version directory ("20", "20.11", "20.11.1",
+/// "v20.11.1", optionally with a "-prerelease"/"+build" suffix on the last part).
+/// Anything else found under versions/<runtime>/ (junk dirs, files-as-dirs,
+/// traversal names like "../../evil") is not an installed version.
+pub fn isVersionName(name_in: []const u8) bool {
+    var name = name_in;
+    if (name.len > 0 and (name[0] == 'v' or name[0] == 'V')) name = name[1..];
+    if (name.len == 0) return false;
+    var parts = std.mem.splitScalar(u8, name, '.');
+    var count: usize = 0;
+    while (parts.next()) |part| {
+        count += 1;
+        if (count > 3) return false;
+        var core = part;
+        if (count == 3 or parts.peek() == null) {
+            if (std.mem.indexOfAny(u8, core, "-+")) |idx| core = core[0..idx];
+        }
+        if (core.len == 0) return false;
+        for (core) |c| {
+            if (c < '0' or c > '9') return false;
+        }
+        if (parts.peek() == null and count < 3) {
+            // Last part may carry a suffix only on a full triplet is handled
+            // above; "20.11-beta" style is accepted as-is.
+        }
+    }
+    return count >= 1;
+}
+
 pub fn listInstalledVersions(
     allocator: std.mem.Allocator,
     io: Io,
@@ -159,7 +195,7 @@ pub fn listInstalledVersions(
 
     var it = dir.iterate();
     while (try it.next(io)) |entry| {
-        if (entry.kind == .directory) {
+        if (entry.kind == .directory and isVersionName(entry.name)) {
             try list.append(allocator, try allocator.dupe(u8, entry.name));
         }
     }

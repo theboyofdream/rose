@@ -32,6 +32,8 @@ pub fn main(init: std.process.Init) !u8 {
     } else {
         try env_map.put("XDG_DATA_HOME", abs_temp);
     }
+    // Never modify the host user's PATH from dev runs.
+    try env_map.put("ROSE_SKIP_PATH_SETUP", "1");
 
     const bin_name = if (builtin.os.tag == .windows) "rose.exe" else "rose";
     const bin_path = try std.fs.path.join(allocator, &.{ "zig-out", "bin", bin_name });

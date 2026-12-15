@@ -8,6 +8,7 @@ pub const config = @import("common/config.zig");
 pub const http = @import("common/http.zig");
 pub const archive = @import("common/archive.zig");
 pub const process = @import("common/process.zig");
+pub const user_path = @import("common/user_path.zig");
 pub const model = @import("runtimes/model.zig");
 pub const spec = @import("runtimes/spec.zig");
 pub const index_cache = @import("runtimes/index_cache.zig");
@@ -22,10 +23,13 @@ fn getBinStem(argv0: []const u8) []const u8 {
     return if (stem.len == 0) "rose" else stem;
 }
 
+fn cmdEq(a: []const u8, b: []const u8) bool {
+    return std.ascii.eqlIgnoreCase(a, b);
+}
+
 pub fn main(init: std.process.Init) !u8 {
     const allocator = init.arena.allocator();
     const io = init.io;
-    const args = try init.minimal.args.toSlice(allocator);
 
     var stdout_buf: [4096]u8 = undefined;
     var stderr_buf: [4096]u8 = undefined;
@@ -36,12 +40,66 @@ pub fn main(init: std.process.Init) !u8 {
     defer out.flush() catch {};
     defer err_out.flush() catch {};
 
+    var json_mode = false;
+    return runMain(init, allocator, out, err_out, &json_mode) catch |err| {
+        // Last-resort structured error: never leak a raw Zig error trace.
+        const app_err: errors.AppError = switch (err) {
+            error.UnsafeBatchArg => .{
+                .code = .unsupported,
+                .title = "argument cannot be passed safely to a .cmd/.bat script",
+                .help = "remove embedded quotes, newlines, or %VAR% patterns from the argument",
+            },
+            error.FileNotFound => .{
+                .code = .not_installed,
+                .title = "file not found",
+                .detail = @errorName(err),
+            },
+            error.InvalidConfig => .{
+                .code = .store,
+                .title = "config.json is corrupt or unreadable",
+                .help = "fix or delete the config.json in the rose data directory",
+            },
+            else => .{
+                .code = .store,
+                .title = "operation failed",
+                .detail = @errorName(err),
+            },
+        };
+        if (json_mode) {
+            app_err.writeJson(out) catch {};
+        } else {
+            app_err.writeText(err_out) catch {};
+        }
+        return 1;
+    };
+}
+
+fn runMain(
+    init: std.process.Init,
+    allocator: std.mem.Allocator,
+    out: *Io.Writer,
+    err_out: *Io.Writer,
+    json_flag: *bool,
+) !u8 {
+    const io = init.io;
+    const args = try init.minimal.args.toSlice(allocator);
+
     const p = try paths.Paths.initDefault(allocator, init.environ_map);
     const bin_name = if (args.len > 0) getBinStem(args[0]) else "rose";
 
     // 1. Shim dispatch: if invoked as node, npm, npx, corepack, pnpm, yarn, bun, bunx, deno
     if (!std.ascii.eqlIgnoreCase(bin_name, "rose")) {
-        if (model.runtimeForTool(bin_name)) |rt| {
+        const rt = model.runtimeForTool(bin_name) orelse {
+            const e: errors.AppError = .{
+                .code = .unsupported,
+                .title = "unknown tool name (not a rose shim)",
+                .detail = bin_name,
+                .help = "rename the executable to a managed tool (node, bun, deno, ...) or `rose`",
+            };
+            try e.writeText(err_out);
+            return 1;
+        };
+        {
             var cfg = try config.Config.load(allocator, io, p);
             defer cfg.deinit(allocator);
 
@@ -114,22 +172,35 @@ pub fn main(init: std.process.Init) !u8 {
     var sub_args: std.ArrayList([]const u8) = .empty;
     defer sub_args.deinit(allocator);
 
+    var seen_dashdash = false;
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
         const arg = args[i];
-        if (cmd != null and (std.mem.eql(u8, cmd.?, "run") or std.mem.eql(u8, cmd.?, "exec"))) {
+        // `run`/`exec` payloads are forwarded verbatim (flags belong to the child).
+        if (cmd != null and (cmdEq(cmd.?, "run") or cmdEq(cmd.?, "exec"))) {
             try sub_args.append(allocator, arg);
             continue;
         }
-        if (std.mem.eql(u8, arg, "--json")) {
+        if (seen_dashdash) {
+            if (cmd == null) {
+                cmd = arg;
+            } else {
+                try sub_args.append(allocator, arg);
+            }
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--")) {
+            seen_dashdash = true;
+        } else if (std.mem.eql(u8, arg, "--json")) {
             ctx.json_mode = true;
+            json_flag.* = true;
         } else if (std.mem.eql(u8, arg, "--yes") or std.mem.eql(u8, arg, "-y")) {
             ctx.yes_mode = true;
         } else if (std.mem.eql(u8, arg, "--dry-run") or std.mem.eql(u8, arg, "-n")) {
             ctx.dry_run = true;
-        } else if (std.mem.eql(u8, arg, "--version") or std.mem.eql(u8, arg, "-v")) {
+        } else if ((std.mem.eql(u8, arg, "--version") or std.mem.eql(u8, arg, "-v")) and cmd == null) {
             return commands.runVersion(&ctx);
-        } else if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
+        } else if ((std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) and cmd == null) {
             return commands.runHelp(&ctx);
         } else if (arg.len > 0 and arg[0] == '-' and cmd == null) {
             return ctx.emitError(.{ .code = .unsupported, .title = "unknown flag", .detail = arg });
@@ -146,24 +217,24 @@ pub fn main(init: std.process.Init) !u8 {
         return tui.runDashboard(allocator, io, p, &cfg, out);
     };
 
-    if (std.mem.eql(u8, command, "help")) return commands.runHelp(&ctx);
-    if (std.mem.eql(u8, command, "version")) return commands.runVersion(&ctx);
-    if (std.mem.eql(u8, command, "install") or std.mem.eql(u8, command, "i")) return commands.runInstall(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "uninstall") or std.mem.eql(u8, command, "rm") or std.mem.eql(u8, command, "un")) return commands.runUninstall(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "use") or std.mem.eql(u8, command, "default")) return commands.runUse(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "list") or std.mem.eql(u8, command, "ls")) return commands.runList(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "list-remote") or std.mem.eql(u8, command, "lsr")) return commands.runListRemote(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "current")) return commands.runCurrent(&ctx);
-    if (std.mem.eql(u8, command, "which")) return commands.runWhich(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "run")) return commands.runRun(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "exec")) return commands.runExec(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "pin")) return commands.runPin(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "unpin")) return commands.runUnpin(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "alias")) return commands.runAlias(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "unalias")) return commands.runUnalias(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "cache")) return commands.runCache(&ctx, sub_args.items);
-    if (std.mem.eql(u8, command, "setup")) return commands.runSetup(&ctx);
-    if (std.mem.eql(u8, command, "doctor")) return commands.runDoctor(&ctx);
+    if (cmdEq(command, "help")) return commands.runHelp(&ctx);
+    if (cmdEq(command, "version")) return commands.runVersion(&ctx);
+    if (cmdEq(command, "install") or cmdEq(command, "i")) return commands.runInstall(&ctx, sub_args.items);
+    if (cmdEq(command, "uninstall") or cmdEq(command, "rm") or cmdEq(command, "un")) return commands.runUninstall(&ctx, sub_args.items);
+    if (cmdEq(command, "use") or cmdEq(command, "default")) return commands.runUse(&ctx, sub_args.items);
+    if (cmdEq(command, "list") or cmdEq(command, "ls")) return commands.runList(&ctx, sub_args.items);
+    if (cmdEq(command, "list-remote") or cmdEq(command, "lsr")) return commands.runListRemote(&ctx, sub_args.items);
+    if (cmdEq(command, "current")) return commands.runCurrent(&ctx, sub_args.items);
+    if (cmdEq(command, "which")) return commands.runWhich(&ctx, sub_args.items);
+    if (cmdEq(command, "run")) return commands.runRun(&ctx, sub_args.items);
+    if (cmdEq(command, "exec")) return commands.runExec(&ctx, sub_args.items);
+    if (cmdEq(command, "pin")) return commands.runPin(&ctx, sub_args.items);
+    if (cmdEq(command, "unpin")) return commands.runUnpin(&ctx, sub_args.items);
+    if (cmdEq(command, "alias")) return commands.runAlias(&ctx, sub_args.items);
+    if (cmdEq(command, "unalias")) return commands.runUnalias(&ctx, sub_args.items);
+    if (cmdEq(command, "cache")) return commands.runCache(&ctx, sub_args.items);
+    if (cmdEq(command, "setup")) return commands.runSetup(&ctx, sub_args.items);
+    if (cmdEq(command, "doctor")) return commands.runDoctor(&ctx, sub_args.items);
 
     return ctx.emitError(.{ .code = .unsupported, .title = "unknown command", .detail = command });
 }

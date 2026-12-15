@@ -27,6 +27,19 @@ pub fn getIndex(
     rt: model.Runtime,
     force_refresh: bool,
 ) !IndexList {
+    return getIndexEx(allocator, io, p, environ_map, rt, force_refresh, true);
+}
+
+/// `write_cache=false` (dry-run) fetches without persisting anything to disk.
+pub fn getIndexEx(
+    allocator: std.mem.Allocator,
+    io: Io,
+    p: paths_mod.Paths,
+    environ_map: *const std.process.Environ.Map,
+    rt: model.Runtime,
+    force_refresh: bool,
+    write_cache: bool,
+) !IndexList {
     const cache_path = try p.indexCachePath(allocator, rt.name());
     defer allocator.free(cache_path);
 
@@ -36,23 +49,42 @@ pub fn getIndex(
         }
     }
 
-    const url = switch (rt) {
-        .node => try std.fmt.allocPrint(allocator, "{s}/index.json", .{paths_mod.nodeMirror(environ_map)}),
-        .bun => try std.fmt.allocPrint(allocator, "{s}/repos/{s}/releases?per_page=100", .{ constants.github_api, constants.bun_repo }),
-        .deno => try std.fmt.allocPrint(allocator, "{s}/repos/{s}/releases?per_page=100", .{ constants.github_api, constants.deno_repo }),
-    };
-    defer allocator.free(url);
-
-    const body = try http_mod.fetchText(allocator, io, url);
-    defer allocator.free(body);
-
     const entries = switch (rt) {
-        .node => try parseNodeIndex(allocator, body),
-        .bun => try parseGithubReleases(allocator, body, constants.bun_tag_prefix),
-        .deno => try parseGithubReleases(allocator, body, constants.deno_tag_prefix),
+        .node => blk: {
+            const url = try std.fmt.allocPrint(allocator, "{s}/index.json", .{paths_mod.nodeMirror(environ_map)});
+            defer allocator.free(url);
+            const body = try http_mod.fetchText(allocator, io, url);
+            defer allocator.free(body);
+            break :blk try parseNodeIndex(allocator, body);
+        },
+        .bun, .deno => blk: {
+            const repo = if (rt == .bun) constants.bun_repo else constants.deno_repo;
+            const prefix = if (rt == .bun) constants.bun_tag_prefix else constants.deno_tag_prefix;
+            // GitHub returns newest-first, 100/page. Old releases (e.g.
+            // deno@1.x) live beyond page 1, so walk pages until a short one.
+            var list: std.ArrayList(spec_mod.IndexEntry) = .empty;
+            errdefer {
+                for (list.items) |it| {
+                    allocator.free(it.version);
+                    if (it.date) |d| allocator.free(d);
+                    if (it.lts) |l| allocator.free(l);
+                }
+                list.deinit(allocator);
+            }
+            var page: usize = 1;
+            while (page <= 10) : (page += 1) {
+                const url = try std.fmt.allocPrint(allocator, "{s}/repos/{s}/releases?per_page=100&page={d}", .{ constants.github_api, repo, page });
+                defer allocator.free(url);
+                const body = try http_mod.fetchText(allocator, io, url);
+                defer allocator.free(body);
+                const raw_count = try parseGithubReleasesInto(allocator, body, prefix, &list);
+                if (raw_count < 100) break;
+            }
+            break :blk IndexList{ .items = try list.toOwnedSlice(allocator) };
+        },
     };
 
-    saveCache(allocator, io, cache_path, entries.items) catch {};
+    if (write_cache) saveCache(allocator, io, cache_path, entries.items) catch {};
     return entries;
 }
 
@@ -70,17 +102,18 @@ fn parseNodeIndex(allocator: std.mem.Allocator, body: []const u8) !IndexList {
         list.deinit(allocator);
     }
 
-    if (parsed.value != .array) return .{ .items = try list.toOwnedSlice(allocator) };
+    if (parsed.value != .array) return error.InvalidIndex;
 
     for (parsed.value.array.items) |item| {
         if (item != .object) continue;
         const ver_val = item.object.get("version") orelse continue;
         if (ver_val != .string) continue;
 
-        const clean_ver = if (ver_val.string.len > 0 and ver_val.string[0] == 'v')
+        const clean_ver = if (ver_val.string.len > 0 and (ver_val.string[0] == 'v' or ver_val.string[0] == 'V'))
             ver_val.string[1..]
         else
             ver_val.string;
+        if (!model.isVersionName(clean_ver)) continue;
 
         var entry: spec_mod.IndexEntry = .{
             .version = try allocator.dupe(u8, clean_ver),
@@ -96,21 +129,15 @@ fn parseNodeIndex(allocator: std.mem.Allocator, body: []const u8) !IndexList {
     return .{ .items = try list.toOwnedSlice(allocator) };
 }
 
-fn parseGithubReleases(allocator: std.mem.Allocator, body: []const u8, tag_prefix: []const u8) !IndexList {
+/// Parse one GitHub releases page, appending matching entries to `list`
+/// (ownership transferred). Returns the raw number of releases on the page.
+/// A non-array body (e.g. a rate-limit error object) is an error, never an
+/// empty index -- otherwise it would be cached as "no versions exist".
+fn parseGithubReleasesInto(allocator: std.mem.Allocator, body: []const u8, tag_prefix: []const u8, list: *std.ArrayList(spec_mod.IndexEntry)) !usize {
     var parsed = try std.json.parseFromSlice(std.json.Value, allocator, body, .{});
     defer parsed.deinit();
 
-    var list: std.ArrayList(spec_mod.IndexEntry) = .empty;
-    errdefer {
-        for (list.items) |it| {
-            allocator.free(it.version);
-            if (it.date) |d| allocator.free(d);
-            if (it.lts) |l| allocator.free(l);
-        }
-        list.deinit(allocator);
-    }
-
-    if (parsed.value != .array) return .{ .items = try list.toOwnedSlice(allocator) };
+    if (parsed.value != .array) return error.InvalidIndex;
 
     for (parsed.value.array.items) |rel| {
         if (rel != .object) continue;
@@ -119,18 +146,20 @@ fn parseGithubReleases(allocator: std.mem.Allocator, body: []const u8, tag_prefi
         if (!std.mem.startsWith(u8, tag_val.string, tag_prefix)) continue;
 
         const ver = tag_val.string[tag_prefix.len..];
+        if (!model.isVersionName(ver)) continue;
         var entry: spec_mod.IndexEntry = .{
             .version = try allocator.dupe(u8, ver),
         };
+        errdefer allocator.free(entry.version);
         if (rel.object.get("published_at")) |dv| {
             if (dv == .string) entry.date = try allocator.dupe(u8, dv.string);
         }
         try list.append(allocator, entry);
     }
-    return .{ .items = try list.toOwnedSlice(allocator) };
+    return parsed.value.array.items.len;
 }
 
-fn readFreshCache(allocator: std.mem.Allocator, io: Io, cache_path: []const u8) ?IndexList {
+pub fn readFreshCache(allocator: std.mem.Allocator, io: Io, cache_path: []const u8) ?IndexList {
     const file = Io.Dir.cwd().openFile(io, cache_path, .{}) catch return null;
     defer file.close(io);
 
@@ -138,7 +167,9 @@ fn readFreshCache(allocator: std.mem.Allocator, io: Io, cache_path: []const u8) 
     const now = Io.Clock.real.now(io);
     const mtime_secs: i64 = @intCast(@divTrunc(stat.mtime.nanoseconds, std.time.ns_per_s));
     const now_secs: i64 = @intCast(@divTrunc(now.nanoseconds, std.time.ns_per_s));
-    if (now_secs - mtime_secs > constants.index_ttl_secs) return null;
+    // Future mtime (clock skew, restored backups) must not make the cache
+    // fresh forever; treat it as stale like an expired one.
+    if (mtime_secs > now_secs or now_secs - mtime_secs > constants.index_ttl_secs) return null;
 
     const data = Io.Dir.cwd().readFileAlloc(io, cache_path, allocator, .limited(16 * 1024 * 1024)) catch return null;
     defer allocator.free(data);
@@ -152,6 +183,7 @@ fn readFreshCache(allocator: std.mem.Allocator, io: Io, cache_path: []const u8) 
         if (item != .object) continue;
         const vv = item.object.get("version") orelse continue;
         if (vv != .string) continue;
+        if (!model.isVersionName(vv.string)) continue;
         var entry: spec_mod.IndexEntry = .{
             .version = allocator.dupe(u8, vv.string) catch return null,
         };

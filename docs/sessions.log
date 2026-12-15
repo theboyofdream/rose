@@ -1336,3 +1336,19 @@ Replace PowerShell scripts with cross-platform Zig scripts
 Add scripts/log_session.zig helper
 
 - Added scripts/log_session.zig to auto-format UTC ISO 8601 timestamps and append entries to docs/sessions.log.
+
+2026-12-11T06:55:53Z
+Fix bun not resolving after install (shims + user PATH wiring)
+
+install/use/setup now create shims in <data_dir>/bin and persist bin + globals/bin on the user PATH (Windows HKCU Environment Path with WM_SETTINGCHANGE broadcast; POSIX marker-guarded profile export) via new src/common/user_path.zig, deduped and segment-aware. ROSE_SKIP_PATH_SETUP=1 opts out (E2E/dev scripts set it; host PATH untouched by tests). install prints a restart-terminal note (child processes cannot update the parent shell). doctor now checks bin, globals/bin, and shim files separately. E2E extended: install alone creates shims, bun shim dispatches, bare-name bun resolves via PATH, dry-run creates nothing. Verified: zig run scripts/e2e.zig (7/7), zig build test, release build 701952 bytes.
+
+2026-12-11T07:00:56Z
+Doctor distinguishes persisted user PATH from stale shell PATH
+
+User reported bun still unresolved after setup: HKCU user Path correctly contained rose bin + globals/bin, but their running terminal held a pre-change environment. Verified fresh-env resolution (bun -> rose shim -> 1.4.5, no shadowing). Doctor now also checks the persisted user PATH (new read-only persistedUserPathContains in user_path.zig; registry query on Windows, profile scan on POSIX) and reports on user PATH (restart terminal to apply) instead of misleadingly telling users to re-run setup.
+
+2026-12-11T07:53:25Z
+Adversarial break-hunt: 53 bugs found and fixed
+
+Built isolated E2E break harness (.agent/break.py, 77 checks; fake runtimes + localhost mirror, ROSE_SKIP_PATH_SETUP=1, host untouched). Confirmed and fixed: cmd.exe quote-breakout injection via .cmd shims; exec bare-name PATH resolution using host PATH on Windows; poisoned index-cache version traversal; uninstall self+extra wiping data root; corrupt config.json silently wiped on next save; empty/file dests counted as installed; Deno POSIX checksum format always failing; POSIX Node tar.gz fed to zip extractor; hardcoded x64 asset names; GitHub index page-1-only and rate-limit bodies cached as empty; future-mtime cache fresh forever; invalid --json on Windows paths and --json ignored by most commands; stale default after uninstall; which/run/exec raw error traces; LTS pins never resolving locally; BOM breaking pins/config/package.json; engines range pins; -v/-h hijack after command and missing -- separator; ignored extra args; pin/unpin/alias/unalias honesty; dry-run writing index cache; node@ meaning latest; bogus patch dry-runs; unknown shim names silently succeeding; cache clean false success; doctor never loading config.
+Permanent regressions added as offline section [8/8] in scripts/e2e.zig (fake runtimes, seeded cache). Full E2E passes (real Node/Bun), zig build test passes, linux/macos cross-builds pass, binary 746496 bytes. POSIX execution and live registry/profile PATH writes remain unverified (compile-only / host-modification bounds). Details: .agent/REPORT.md

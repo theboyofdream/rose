@@ -16,6 +16,7 @@ zig run scripts/build.zig
 
 # Run E2E tests against the built binary (isolated temp data dir)
 zig run scripts/e2e.zig
+# E2E/dev scripts set ROSE_SKIP_PATH_SETUP=1 so tests never modify the host PATH
 
 # Run dev command in an isolated temp data dir
 zig run scripts/dev.zig -- --help

@@ -27,13 +27,22 @@ spawnAndForward():
   Fallback: if pnpm/yarn is missing, invoke `corepack <tool>`
 ```
 
+`setup` (and successful `install`/`use`) create the shims and persist
+`<data_dir>/bin` + `<data_dir>/globals/bin` on the user PATH so shims resolve
+by bare name in new terminals: Windows user `Path` registry value
+(`HKCU\Environment`, `WM_SETTINGCHANGE` broadcast), POSIX shell profiles
+(marker-guarded `export` line). `ROSE_SKIP_PATH_SETUP=1` opts out.
+
 ## 2. Networking & Verification
 
 - **Windows:** Uses `winhttp.dll` (native Schannel TLS, Windows root cert store,
   automatic proxy) to keep the binary under 1 MB with zero extra DLLs.
 - **POSIX:** Uses `std.http.Client`.
 - **Checksums:** Verifies downloads via SHA-256 (`SHASUMS256.txt` for Node/Bun,
-  `.sha256sum` for Deno) before extracting with `std.zip`.
+  `.sha256sum` for Deno -- both the Windows PowerShell `Hash : ...` format and
+  the POSIX `<hash>  <file>` format) before extracting (`std.zip`, or
+  `std.tar` over flate/gzip for POSIX `.tar.gz` assets, with entry names
+  validated against path traversal before extraction).
 
 ## 3. Data Layout
 

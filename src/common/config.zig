@@ -40,14 +40,19 @@ pub const Config = struct {
         return parseJson(allocator, content);
     }
 
-    pub fn parseJson(allocator: std.mem.Allocator, content: []const u8) !Config {
+    pub fn parseJson(allocator: std.mem.Allocator, content_in: []const u8) !Config {
         var cfg: Config = .{};
         errdefer cfg.deinit(allocator);
 
-        var parsed = std.json.parseFromSlice(std.json.Value, allocator, content, .{}) catch return cfg;
+        // Tolerate a UTF-8 BOM (common from Windows editors).
+        const content = if (std.mem.startsWith(u8, content_in, "\xef\xbb\xbf")) content_in[3..] else content_in;
+
+        // Corrupt config must be loud: silently treating it as empty would
+        // wipe defaults/aliases on the next save.
+        var parsed = std.json.parseFromSlice(std.json.Value, allocator, content, .{}) catch return error.InvalidConfig;
         defer parsed.deinit();
 
-        if (parsed.value != .object) return cfg;
+        if (parsed.value != .object) return error.InvalidConfig;
         const root = parsed.value.object;
 
         if (root.get("language")) |lang_val| {
@@ -142,6 +147,15 @@ pub const Config = struct {
 
     pub fn getDefault(self: *const Config, runtime: []const u8) ?[]const u8 {
         return self.defaults.get(runtime);
+    }
+
+    pub fn removeDefault(self: *Config, allocator: std.mem.Allocator, runtime: []const u8) bool {
+        if (self.defaults.fetchRemove(runtime)) |old| {
+            allocator.free(old.key);
+            allocator.free(old.value);
+            return true;
+        }
+        return false;
     }
 
     pub fn setAlias(self: *Config, allocator: std.mem.Allocator, name: []const u8, target: []const u8) !void {

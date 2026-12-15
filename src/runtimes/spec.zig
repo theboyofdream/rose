@@ -19,7 +19,8 @@ pub const Spec = struct {
 
     pub fn parse(raw_in: []const u8) !Spec {
         var s = std.mem.trim(u8, raw_in, " \t\r\n");
-        if (s.len == 0 or std.ascii.eqlIgnoreCase(s, "latest")) {
+        if (s.len == 0) return error.InvalidSpec;
+        if (std.ascii.eqlIgnoreCase(s, "latest")) {
             return .{ .kind = .latest, .text = "latest" };
         }
         if (std.ascii.eqlIgnoreCase(s, "lts") or std.ascii.eqlIgnoreCase(s, "lts/*")) {
