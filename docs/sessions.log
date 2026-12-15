@@ -1367,3 +1367,8 @@ wireShims now persists only <data_dir>/bin (globals/bin injected at runtime, nev
 Globals injection/shim completeness + BEHAVIOR.md spec
 
 Fixed missing global bin dirs in injected PATH (npm prefix root on Windows / prefix/bin on POSIX, deno bin) and added generic global-tool shims: setup scans global prefixes and mints bin/ shims that forward to real global binaries with owning-runtime env; stale generic shims pruned on wiring (byte-identical-to-rose files only). Verified with real sandbox: cowsay installed globally under Node 20.11.1 runs under Node 22.11.0 pin and via rose exec. Break harness 84/84, full E2E passes, Linux/WSL global-shim checks pass. Added docs/BEHAVIOR.md as the behavior spec (storage, resolution, shims/PATH, globals-across-version-switch incl. native ABI ERR_DLOPEN_FAILED semantics, lifecycle delegation, env injection, config/errors/exit codes, limitations) and linked it from README.
+
+2026-12-15T12:36:03Z
+Documented resolution priority + per-command behavior; fixed pin lts/iron and alias dry-run
+
+Answering resolution/behavior question required code audit; found pin node@lts/iron wrote bare codename iron (unparseable) and alias/unalias ignored --dry-run (mutated config). Fixed: canonical pin text lts/<codename> with LTS-aware installed check in pin; alias/unalias honor dry-run. Added BEHAVIOR.md section 12: global parsing rules, resolution priority (pin walk-up with per-dir order, default, latest installed), alias-resolution matrix, dry-run matrix, and a per-command behavior table for all commands incl. shim invocation failures. Break harness 87/87, full E2E passes.

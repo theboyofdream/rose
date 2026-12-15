@@ -911,15 +911,23 @@ pub fn runPin(ctx: *const CliContext, args: []const []const u8) !u8 {
         .bun => ".bun-version",
         .deno => ".deno-version",
     };
+    // Canonical pin text: lts_codename specs store only the codename in
+    // spec.text ("iron"), so the file must say "lts/iron" to re-parse.
+    const pin_text = if (ts.spec.kind == .lts_codename)
+        try std.fmt.allocPrint(ctx.allocator, "lts/{s}", .{ts.spec.text})
+    else
+        try ctx.allocator.dupe(u8, ts.spec.text);
+    defer ctx.allocator.free(pin_text);
+
     if (ctx.dry_run) {
         if (ctx.json_mode) {
             try printJsonObject(ctx, &.{
                 .{ .key = "dry_run", .value = "true" },
                 .{ .key = "file", .value = filename },
-                .{ .key = "version", .value = ts.spec.text },
+                .{ .key = "version", .value = pin_text },
             });
         } else {
-            try ctx.out.print("[dry-run] would write `{s}` to {s}\n", .{ ts.spec.text, filename });
+            try ctx.out.print("[dry-run] would write `{s}` to {s}\n", .{ pin_text, filename });
         }
         return 0;
     }
@@ -934,22 +942,22 @@ pub fn runPin(ctx: *const CliContext, args: []const []const u8) !u8 {
     var entries = try ctx.allocator.alloc(spec_mod.IndexEntry, installed.len);
     defer ctx.allocator.free(entries);
     for (installed, 0..) |v, i| entries[i] = .{ .version = v };
-    const is_installed = spec_mod.resolveVersion(ts.spec, entries) != null;
+    const is_installed = selection.resolveSpec(ctx.allocator, ctx.io, ctx.paths, ts.runtime, entries, ts.spec) != null;
 
-    const data = try std.fmt.allocPrint(ctx.allocator, "{s}\n", .{ts.spec.text});
+    const data = try std.fmt.allocPrint(ctx.allocator, "{s}\n", .{pin_text});
     defer ctx.allocator.free(data);
     try Io.Dir.cwd().writeFile(ctx.io, .{ .sub_path = filename, .data = data });
     if (ctx.json_mode) {
         try printJsonObject(ctx, &.{
             .{ .key = "runtime", .value = ts.runtime.name() },
-            .{ .key = "version", .value = ts.spec.text },
+            .{ .key = "version", .value = pin_text },
             .{ .key = "file", .value = filename },
             .{ .key = "installed", .value = if (is_installed) "true" else "false" },
         });
     } else {
-        try ctx.out.print("Pinned {s} -> {s} in {s}\n", .{ ts.runtime.name(), ts.spec.text, filename });
+        try ctx.out.print("Pinned {s} -> {s} in {s}\n", .{ ts.runtime.name(), pin_text, filename });
         if (!is_installed) {
-            try ctx.out.print("warning: {s}@{s} is not installed locally yet; run `rose install {s}@{s}`\n", .{ ts.runtime.name(), ts.spec.text, ts.runtime.name(), ts.spec.text });
+            try ctx.out.print("warning: {s}@{s} is not installed locally yet; run `rose install {s}@{s}`\n", .{ ts.runtime.name(), pin_text, ts.runtime.name(), pin_text });
         }
     }
     return 0;
@@ -1048,6 +1056,18 @@ pub fn runAlias(ctx: *const CliContext, args: []const []const u8) !u8 {
     _ = spec_mod.TargetSpec.parse(target) catch {
         return ctx.emitError(.{ .code = .invalid_spec, .title = "invalid alias target", .detail = args[1] });
     };
+    if (ctx.dry_run) {
+        if (ctx.json_mode) {
+            try printJsonObject(ctx, &.{
+                .{ .key = "dry_run", .value = "true" },
+                .{ .key = "name", .value = args[0] },
+                .{ .key = "target", .value = args[1] },
+            });
+        } else {
+            try ctx.out.print("[dry-run] would save alias `{s}` -> `{s}`\n", .{ args[0], args[1] });
+        }
+        return 0;
+    }
     try cfg.setAlias(ctx.allocator, args[0], args[1]);
     try cfg.save(ctx.allocator, ctx.io, ctx.paths);
     if (ctx.json_mode) {
@@ -1069,9 +1089,21 @@ pub fn runUnalias(ctx: *const CliContext, args: []const []const u8) !u8 {
     var cfg = try config_mod.Config.load(ctx.allocator, ctx.io, ctx.paths);
     defer cfg.deinit(ctx.allocator);
 
-    if (!cfg.removeAlias(ctx.allocator, args[0])) {
+    if (!cfg.aliases.contains(args[0])) {
         return ctx.emitError(.{ .code = .not_installed, .title = "alias not found", .detail = args[0] });
     }
+    if (ctx.dry_run) {
+        if (ctx.json_mode) {
+            try printJsonObject(ctx, &.{
+                .{ .key = "dry_run", .value = "true" },
+                .{ .key = "would_remove", .value = args[0] },
+            });
+        } else {
+            try ctx.out.print("[dry-run] would remove alias `{s}`\n", .{args[0]});
+        }
+        return 0;
+    }
+    _ = cfg.removeAlias(ctx.allocator, args[0]);
     try cfg.save(ctx.allocator, ctx.io, ctx.paths);
     if (ctx.json_mode) {
         try printJsonObject(ctx, &.{.{ .key = "removed", .value = args[0] }});

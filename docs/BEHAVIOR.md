@@ -287,3 +287,84 @@ rose runs no lifecycle scripts itself, for runtimes or packages.
   stopped by Gatekeeper quarantine on macOS -- clear with
   `xattr -d com.apple.quarantine <rose>` if needed.)
 - `rose doctor` exit code is always `0`; WARN lines are advisory.
+
+## 12. Command behavior
+
+### 12.1 Global parsing rules
+
+- Global flags `--json`, `-y/--yes`, `-n/--dry-run` are recognized before or
+  after the command, but never inside a `run`/`exec` payload (everything
+  after `run`/`exec` belongs to the child). `-v/--version` and `-h/--help`
+  only take effect *before* the command; after a command they are ordinary
+  arguments (usually an error). `--` stops option parsing. Command names are
+  case-insensitive. An unknown flag before a command, or an unknown command,
+  is `ROSE-E2002`. Unexpected extra positional arguments are rejected
+  (`ROSE-E2001`), never silently ignored.
+- `rose` with no command prints a text dashboard (name/version, data root,
+  per-runtime default and installed count) -- `--json` does not change it.
+  `rose help`/`--help` likewise always prints text help.
+- Alias chains (bounded, cycle-safe) are resolved for the target argument of:
+  `install`, `uninstall`, `use`, `run`, `exec`. Not resolved by: `pin`,
+  `which`, `list`, `list-remote`, `unpin`, `current` (no target argument).
+- `--dry-run` is honored by `install`, `uninstall`, `use`, `pin`, `unpin`,
+  `alias`, `unalias`, `cache clean`, and `setup`. It is ignored by
+  read-only commands (`list`, `list-remote`, `current`, `which`, `doctor`)
+  and by `run`/`exec` (they execute). Dry-run never writes files, config,
+  cache, or PATH entries (index fetches during dry-run installs are not
+  persisted either).
+- `--yes/-y` is accepted everywhere and currently has no effect (no command
+  prompts).
+
+### 12.2 Version resolution priority
+
+For any operation that needs "the version of runtime R to run/use":
+
+| Priority | Source | Notes |
+|---|---|---|
+| 1 | Project pin (walk up from cwd) | First directory containing a non-empty runtime pin file wins; within a directory: `.node-version` before `.nvmrc` (node), then `package.json`. A pin that parses but matches nothing installed falls through silently (see below). |
+| 2 | Global default (`config.json` `defaults`) | Set by `use`, or automatically by the first successful `install` of that runtime. |
+| 3 | Latest installed | Highest semver among version dirs (non-version directory names ignored). |
+
+Spec matching: `latest` matches everything; `lts`/`lts/<codename>` match via
+index-cache LTS metadata; `20` matches the newest `20.x`; `20.11` the newest
+`20.11.x`; `20.11.1` exact. A pin/default spec that fails to parse also falls
+through. `rose current` shows the outcome and annotates an unmatched pin as
+`(pin <file>: <spec> not installed)` in text mode (JSON mode: plain value).
+
+Install-time resolution differs: `install` resolves the spec against the
+remote index (exact patches bypass it, section 4); `use`/`run`/`exec`/
+`uninstall` resolve only against installed versions (bare runtime = latest
+installed; partial specs = newest matching installed). Nothing is downloaded
+implicitly by `use`/`run`/`exec`/`uninstall`.
+
+### 12.3 Per-command behavior
+
+| Command | Args | Behavior and side effects |
+|---|---|---|
+| `install` / `i` | 1+ targets | Per target, in order: resolve alias, parse spec, plan (index lookup unless exact patch). Already-installed (primary exe present) -> reports already installed, sets default only if none, still wires shims. Otherwise download (reusing a checksum-valid cached archive in `cache/dist/` when present) -> verify -> extract -> verify exe present -> set default if none. After the loop, if anything succeeded and not dry-run: wire shims + PATH (section 3/8). One failure does not stop later targets; exit `1` if any target failed. |
+| `uninstall` / `rm` / `un` | 1+ targets, or sole `self` | `self` must be the only argument (`ROSE-E2001` otherwise): deletes `<root>`, then scrubs persisted PATH entries. Version targets: resolve against installed; delete the version dir; if it was the recorded default, clear that default (config saved once at the end). Spec/not-installed errors are per-target and processing continues; exit `1` if any failed. |
+| `use` / `default` | exactly 1 | Resolve against installed only (never downloads). Sets the global default, saves config, wires shims + PATH. |
+| `list` / `ls` | 0 or 1 runtime | Installed version dirs (valid version names only), semver ascending; `*` marks the exact recorded default. Optional runtime filter (case-insensitive). |
+| `list-remote` / `lsr` | 0 or 1 target (default: node) | Fetches/reads the remote index (fresh cache wins; fetched indexes are cached). Filters by the full spec (major/minor/patch/lts/codename), shows at most 25 entries in index order. Fetch/parse failure is `ROSE-E3001`. |
+| `current` | none | Per runtime: the version section 12.2 resolves, or `(none)`. Text mode annotates unmatched pins; JSON mode does not. |
+| `which` | exactly 1 tool | Tool must be a managed name (`node`, `npm`, ..., `deno`) -- global tools are not accepted here (use their shim or `rose exec`). Resolves the active version, computes its exe path (including the globals fallback for node-family tools), and errors `ROSE-E4001` if that file does not exist. |
+| `run` | target + payload | Resolves target against installed, runs the runtime's primary binary (node/bun/deno) with the remaining args verbatim and section-5 environment. Forwards the exit code. |
+| `exec` | target + `[--]` + command | Resolves target against installed, then runs the command with section-5 environment. Bare command names are looked up in the *injected* PATH (runtime + globals first), not the terminal's PATH. Forwards the exit code. |
+| `pin` | exactly 1, explicit version required | Writes the canonical spec text (`20`, `20.11.1`, `latest`, `lts`, `lts/<codename>`) to `.node-version`/`.bun-version`/`.deno-version` in cwd. Bare runtime (`pin node`) is rejected; `lts` specs are rejected for bun/deno. Pinning a not-yet-installed version succeeds with a `warning: ... not installed locally yet` note (LTS-aware check). Aliases are not resolved. |
+| `unpin` | 0 or 1 runtime (default node) | Removes every existing pin file for the runtime (node: `.node-version` and `.nvmrc`). Unknown runtime is `ROSE-E2001`; no pin file found is `ROSE-E4001` (never a false "Removed"). |
+| `alias` | 0, or name + target | No args: list aliases sorted by name. Two args: validate (non-empty; target alias-chain resolves to a parseable spec), then save. Rejected targets are not saved. |
+| `unalias` | exactly 1 | Removes the alias; missing alias is `ROSE-E4001`. |
+| `cache` | 0/`dir`, or `clean` | `dir` prints `<root>/cache`. `clean` deletes the whole cache dir (index + dist); missing cache dir is `ROSE-E4003` ("nothing to clean"), delete failure is `ROSE-E4002`. |
+| `setup` | none | Wire shims + PATH (sections 3/8). Fails with `ROSE-E4003` only when shim creation fails; PATH write failures degrade to printed manual instructions. |
+| `doctor` | none | Reports, always exit `0`: data root (always OK), config readability (WARN if corrupt -- doctor does not fail on it), shim dir on current/persisted PATH, leftover `globals/bin` persisted entry (WARN + `rose setup` hint), shim files present (managed tools + `rose` copy), installed counts. Does not currently detect foreign managers (nvm/volta/scoop shims). |
+| `version` | none | `rose 0.0.1`; JSON: `{"name":"rose","version":"0.0.1"}` under `data`. |
+| (no command) | -- | Text dashboard (see 12.1). |
+
+### 12.4 Shim invocation behavior
+
+For management commands with no target (shims and generic global shims),
+resolution is section 12.2 for the owning runtime. Failures are structured:
+no installed version for a managed shim -> `ROSE-E4001` with install hint;
+expected exe missing -> `ROSE-E4001`; unknown tool name that is neither
+managed nor a discovered global -> `ROSE-E2002`. Child exit codes are
+forwarded; stdin/stdout/stderr are inherited.
