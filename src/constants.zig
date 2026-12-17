@@ -1,6 +1,6 @@
 pub const app_name = "rose";
-pub const app_version = "0.0.1";
-pub const user_agent = "rose/0.0.1";
+pub const app_version = "0.0.1-alpha";
+pub const user_agent = "rose/" ++ app_version;
 
 pub const index_ttl_secs: i64 = 24 * 60 * 60;
 pub const connect_timeout_secs: u64 = 15;

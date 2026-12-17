@@ -1372,3 +1372,10 @@ Fixed missing global bin dirs in injected PATH (npm prefix root on Windows / pre
 Documented resolution priority + per-command behavior; fixed pin lts/iron and alias dry-run
 
 Answering resolution/behavior question required code audit; found pin node@lts/iron wrote bare codename iron (unparseable) and alias/unalias ignored --dry-run (mutated config). Fixed: canonical pin text lts/<codename> with LTS-aware installed check in pin; alias/unalias honor dry-run. Added BEHAVIOR.md section 12: global parsing rules, resolution priority (pin walk-up with per-dir order, default, latest installed), alias-resolution matrix, dry-run matrix, and a per-command behavior table for all commands incl. shim invocation failures. Break harness 87/87, full E2E passes.
+
+2026-12-17T19:22:55Z
+Centralize version string at 0.0.1-alpha
+
+- Ported C++ version centralization to the Zig codebase after syncing with origin/main (Zig rewrite).
+- constants.zig: app_version defaults to 0.0.1-alpha; user_agent derives as "rose/" ++ app_version.
+- Rebased work off origin/main; local build not run because zig is not installed on this machine.
