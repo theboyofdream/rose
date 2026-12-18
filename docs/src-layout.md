@@ -12,6 +12,7 @@ src/
     errors.zig                # Error codes (ROSE-Exxxx), text & JSON output
     config.zig                # config.json load/save (defaults, aliases)
     http.zig                  # WinHTTP (Windows) & std.http.Client (POSIX)
+    self_update.zig           # Self-update: semver, release fetch, verify, replace
     archive.zig               # SHA-256 verification & std.zip extraction
     process.zig               # PATH/env injection & .cmd/.bat forwarding
     user_path.zig             # Persist shim dirs on user PATH (registry/profiles)

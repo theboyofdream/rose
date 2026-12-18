@@ -1379,3 +1379,16 @@ Centralize version string at 0.0.1-alpha
 - Ported C++ version centralization to the Zig codebase after syncing with origin/main (Zig rewrite).
 - constants.zig: app_version defaults to 0.0.1-alpha; user_agent derives as "rose/" ++ app_version.
 - Rebased work off origin/main; local build not run because zig is not installed on this machine.
+
+2026-12-18T18:43:56Z
+Finish version centralization: docs and E2E verification
+
+Pulled commit 84edde5 (app_version 0.0.1-alpha) which had not been built on the authoring machine. Updated docs/BEHAVIOR.md version row to 0.0.1-alpha and strengthened E2E section 1 to assert exact app_version output for 'version', '--json version', and '--version'. Verified on Windows with Zig 0.17.0: scripts/build.zig -> 758272 bytes (<= 1 MB), scripts/e2e.zig -> ALL E2E TESTS PASSED.
+
+2026-12-18T19:16:06Z
+Add rose update self command
+
+Implemented 'rose update self' (src/common/self_update.zig, commands.zig, main.zig, constants.zig): fetches latest GitHub release (ROSE_UPDATE_API override), prerelease-aware semver compare, platform asset rose-<os>-<arch>[.exe], SHA-256 check against SHASUMS256.txt, staged under <root>/tmp/self-update, replaces running executable (MoveFileExW on Windows with .old fallback; atomic rename on POSIX), refreshes shims when <root>/bin exists.
+Mapped errors to structured codes; added --dry-run and --json outputs; updated help and docs (USAGE, BEHAVIOR, ARCHITECTURE, src-layout).
+Added offline E2E [9/9] with a localhost mirror (Winsock on Windows because std.Io.net AFD accepted-socket writes did not deliver; std.Io.net on POSIX) covering arg errors, up-to-date, dry-run, missing asset, checksum mismatch, successful replacement, and shim refresh.
+Verified on Windows: scripts/build.zig -> 774656 bytes (<= 1 MB); trimmed offline E2E [1]+[8]+[9] ALL PASSED. Full scripts/e2e.zig blocked by GitHub API 403 rate limit for bun/deno index (sections 2/4).

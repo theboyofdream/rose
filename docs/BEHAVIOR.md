@@ -27,6 +27,7 @@ Data root (`<root>`), resolved from standard OS locations -- no custom env vars:
     index/<runtime>.json  remote release index cache (24h TTL)
     dist/<runtime>-v<version>-<archive>   downloaded archives (kept)
   tmp/<runtime>-v<version>/              install staging (transient)
+  tmp/self-update/                       self-update staging (transient)
 ```
 
 Uninstalling a runtime version deletes only its `versions/` dir. Global
@@ -84,8 +85,9 @@ Three kinds of files live in `<root>/bin/`:
 
 Lifecycle of generic shims:
 
-- Created/refreshed every time shims are wired: `rose setup`, and after
-  successful `rose install` / `rose use`.
+- Created/refreshed every time shims are wired: `rose setup`, after
+  successful `rose install` / `rose use`, and after `rose update self` when
+  `<root>/bin` already exists.
 - **After `npm i -g <pkg>` (or pnpm/bun/deno equivalents), the bare command
   name does not resolve until the next wiring event** -- run `rose setup`
   once after installing globals you want to call by name.
@@ -271,8 +273,9 @@ rose runs no lifecycle scripts itself, for runtimes or packages.
 - Common codes: `ROSE-E2001` invalid spec/args, `ROSE-E2002` unsupported
   flag/command/tool or unsafe batch argument, `ROSE-E2003` version not
   found upstream or in cache, `ROSE-E3001` index unavailable, `ROSE-E3002`
-  checksum mismatch, `ROSE-E3003` download failed, `ROSE-E4001` not
-  installed, `ROSE-E4003` store/config errors.
+  checksum mismatch, `ROSE-E3003` download failed, `ROSE-E3004` network
+  error, `ROSE-E4001` not installed, `ROSE-E4002` store busy, `ROSE-E4003`
+  store/config errors.
 
 ## 11. Known limitations
 
@@ -307,7 +310,7 @@ rose runs no lifecycle scripts itself, for runtimes or packages.
   `install`, `uninstall`, `use`, `run`, `exec`. Not resolved by: `pin`,
   `which`, `list`, `list-remote`, `unpin`, `current` (no target argument).
 - `--dry-run` is honored by `install`, `uninstall`, `use`, `pin`, `unpin`,
-  `alias`, `unalias`, `cache clean`, and `setup`. It is ignored by
+  `alias`, `unalias`, `cache clean`, `setup`, and `update self`. It is ignored by
   read-only commands (`list`, `list-remote`, `current`, `which`, `doctor`)
   and by `run`/`exec` (they execute). Dry-run never writes files, config,
   cache, or PATH entries (index fetches during dry-run installs are not
@@ -356,8 +359,9 @@ implicitly by `use`/`run`/`exec`/`uninstall`.
 | `unalias` | exactly 1 | Removes the alias; missing alias is `ROSE-E4001`. |
 | `cache` | 0/`dir`, or `clean` | `dir` prints `<root>/cache`. `clean` deletes the whole cache dir (index + dist); missing cache dir is `ROSE-E4003` ("nothing to clean"), delete failure is `ROSE-E4002`. |
 | `setup` | none | Wire shims + PATH (sections 3/8). Fails with `ROSE-E4003` only when shim creation fails; PATH write failures degrade to printed manual instructions. |
+| `update` | sole `self` | Fetches the latest rose GitHub release (section 13), compares semver with the running version, and exits `0` without writes when up to date. Otherwise downloads the platform asset to `tmp/self-update/`, verifies it against `SHASUMS256.txt`, replaces the running executable, and refreshes shims if `<root>/bin` exists. `--dry-run` prints the plan without downloading/replacing. Missing/extra args -> `ROSE-E2001`; non-`self` target -> `ROSE-E2002`. |
 | `doctor` | none | Reports, always exit `0`: data root (always OK), config readability (WARN if corrupt -- doctor does not fail on it), shim dir on current/persisted PATH, leftover `globals/bin` persisted entry (WARN + `rose setup` hint), shim files present (managed tools + `rose` copy), installed counts. Does not currently detect foreign managers (nvm/volta/scoop shims). |
-| `version` | none | `rose 0.0.1`; JSON: `{"name":"rose","version":"0.0.1"}` under `data`. |
+| `version` | none | `rose 0.0.1-alpha`; JSON: `{"name":"rose","version":"0.0.1-alpha"}` under `data`. |
 | (no command) | -- | Text dashboard (see 12.1). |
 
 ### 12.4 Shim invocation behavior
@@ -368,3 +372,36 @@ no installed version for a managed shim -> `ROSE-E4001` with install hint;
 expected exe missing -> `ROSE-E4001`; unknown tool name that is neither
 managed nor a discovered global -> `ROSE-E2002`. Child exit codes are
 forwarded; stdin/stdout/stderr are inherited.
+
+## 13. Self-update
+
+- `rose update self` fetches release metadata from
+  `https://api.github.com/repos/theboyofdream/rose/releases/latest`; set
+  `ROSE_UPDATE_API` to a full release-metadata URL to use a mirror or test
+  server. The release's `tag_name` is parsed as semver (leading `v` allowed,
+  build metadata ignored, prerelease ordering: release > prerelease, numeric
+  identifiers numeric, numeric < alphanumeric) and compared with the running
+  `app_version`.
+- Not newer (equal or older) -> prints `rose <current> is up to date (latest:
+  <latest>)` and exits `0`; nothing is downloaded or written. JSON:
+  `{"current":"...","latest":"...","updated":"false"}`.
+- Newer -> requires an asset named
+  `rose-<windows|macos|linux>-<x64|arm64>[.exe]` and `SHASUMS256.txt` in the
+  release metadata, both with `http(s)://` download URLs. Missing platform
+  asset or checksum -> `ROSE-E3003`; invalid metadata/version -> `ROSE-E3001`;
+  network/HTTP failure -> `ROSE-E3004`.
+- Download goes to `<root>/tmp/self-update/<asset>` (staging dir is removed
+  afterwards, including on failure) and is verified against `SHASUMS256.txt`
+  (`<sha256>  <filename>` lines); mismatch -> `ROSE-E3002` with the binary
+  untouched. The verified file is copied next to the running executable as
+  `<exe>.new`. On POSIX it gets mode `0755` and atomically replaces `<exe>`.
+  On Windows the running image is renamed to `<exe>.old`, `<exe>.new` is
+  moved into place, and `.old` is deleted best-effort (a leftover `.old` is
+  removed by the next update). Replacement failure -> `ROSE-E4002`.
+- After replacement, if `<root>/bin` exists, shims are refreshed to the new
+  binary (section 3). JSON success:
+  `{"current":"...","latest":"...","path":"<exe>","updated":"true"}`.
+- `--dry-run` prints `[dry-run] update rose <current> -> <latest>` with asset,
+  URL, and destination, or JSON
+  `{"dry_run":true,"current":"...","latest":"...","asset":"...","url":"...","dest":"..."}`;
+  nothing is downloaded or replaced.

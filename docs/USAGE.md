@@ -41,6 +41,7 @@ rose alias [name target]        List or save a version alias
 rose unalias <name>             Remove a saved alias
 rose cache <dir|clean>          Print or clean cache directory
 rose setup                      Create shims in bin/ and add them to your user PATH
+rose update self                Update rose to the latest GitHub release
 rose doctor                     Check data dir, PATH shims, and installed counts
 rose version                    Print version
 rose help                       Print help
@@ -69,3 +70,33 @@ only: `$env:PATH = "<data_dir>\bin;" + $env:PATH`.
 
 Set `ROSE_SKIP_PATH_SETUP=1` to create shims without touching the user
 `PATH` (used by tests/CI).
+
+## Self-update
+
+`rose update self` checks the latest GitHub release of `rose`
+(`https://api.github.com/repos/theboyofdream/rose/releases/latest`; set
+`ROSE_UPDATE_API` to a full release-metadata URL to use a mirror or test
+server), compares its `tag_name` (semver, prerelease-aware) with the running
+version, and exits `0` without writing when already up to date.
+
+When a newer release exists, the platform asset
+`rose-<windows|macos|linux>-<x64|arm64>[.exe]` is downloaded to
+`<root>/tmp/self-update/`, verified against `SHASUMS256.txt` from the same
+release, and moved into place over the running executable. On Windows the
+running image is renamed to `<exe>.old` before the new image is moved in; a
+leftover `.old` file is removed by the next update. If `<root>/bin` exists,
+shims are refreshed to the new binary.
+
+- `--dry-run` prints the resolved asset, URL, and destination without
+  downloading or replacing anything.
+- `--json` prints `{"current":"...","latest":"...","updated":"true|false"}`
+  (plus `"path"` when updated); dry-run prints
+  `{"dry_run":true,"current":"...","latest":"...","asset":"...","url":"...","dest":"..."}`.
+- Missing target (`rose update`) or extra args -> `ROSE-E2001`; any target
+  other than `self` -> `ROSE-E2002`; missing asset/checksum -> `ROSE-E3003`;
+  checksum mismatch -> `ROSE-E3002`; network/HTTP failure -> `ROSE-E3004`;
+  invalid release metadata/version -> `ROSE-E3001`; replacement failure ->
+  `ROSE-E4002`.
+
+Releases must publish both the platform asset and `SHASUMS256.txt` (Node-style
+`<sha256>  <filename>` lines).

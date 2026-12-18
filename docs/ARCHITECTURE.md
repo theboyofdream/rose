@@ -44,6 +44,10 @@ removes any persisted leftover entry): Windows user `Path` registry value
   the POSIX `<hash>  <file>` format) before extracting (`std.zip`, or
   `std.tar` over flate/gzip for POSIX `.tar.gz` assets, with entry names
   validated against path traversal before extraction).
+- **Self-update:** `rose update self` uses the same HTTP layer to fetch GitHub
+  release metadata, downloads `rose-<os>-<arch>[.exe]`, and verifies it
+  against the release's `SHASUMS256.txt` before replacing the running binary
+  (`ROSE_UPDATE_API` overrides the release-metadata URL).
 
 ## 3. Data Layout
 

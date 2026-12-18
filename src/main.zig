@@ -252,6 +252,7 @@ fn runMain(
     if (cmdEq(command, "unalias")) return commands.runUnalias(&ctx, sub_args.items);
     if (cmdEq(command, "cache")) return commands.runCache(&ctx, sub_args.items);
     if (cmdEq(command, "setup")) return commands.runSetup(&ctx, sub_args.items);
+    if (cmdEq(command, "update")) return commands.runUpdate(&ctx, sub_args.items);
     if (cmdEq(command, "doctor")) return commands.runDoctor(&ctx, sub_args.items);
 
     return ctx.emitError(.{ .code = .unsupported, .title = "unknown command", .detail = command });

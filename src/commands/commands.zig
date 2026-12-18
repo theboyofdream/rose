@@ -7,6 +7,7 @@ const paths_mod = @import("../common/paths.zig");
 const user_path_mod = @import("../common/user_path.zig");
 const config_mod = @import("../common/config.zig");
 const process_mod = @import("../common/process.zig");
+const self_update = @import("../common/self_update.zig");
 const model = @import("../runtimes/model.zig");
 const spec_mod = @import("../runtimes/spec.zig");
 const index_cache = @import("../runtimes/index_cache.zig");
@@ -95,6 +96,7 @@ pub fn runHelp(ctx: *const CliContext) !u8 {
         \\  unalias <name>             Remove a saved alias
         \\  cache <dir|clean>          Inspect or clear download/index cache
         \\  setup                      Create shims in bin/ and add them to your user PATH
+        \\  update self                Update rose to the latest release
         \\  doctor                     Check environment, shims, and foreign managers
         \\  version, -v                Print version
         \\  help, -h                   Print this help
@@ -1217,6 +1219,134 @@ pub fn runSetup(ctx: *const CliContext, args: []const []const u8) !u8 {
         }
         try ctx.out.writeAll("Restart your terminal for PATH changes to take effect.\n");
     }
+    return 0;
+}
+
+pub fn runUpdate(ctx: *const CliContext, args: []const []const u8) !u8 {
+    if (args.len == 0) {
+        return ctx.emitError(.{
+            .code = .invalid_spec,
+            .title = "update requires a target (`self`)",
+        });
+    }
+    if (!std.ascii.eqlIgnoreCase(args[0], "self")) {
+        return ctx.emitError(.{
+            .code = .unsupported,
+            .title = "unknown update target",
+            .detail = args[0],
+            .help = "only `rose update self` is supported",
+        });
+    }
+    if (tooManyArgs(ctx, args, 1)) |code| return code;
+
+    const rel = self_update.fetchLatestRelease(ctx.allocator, ctx.io, ctx.environ_map) catch |err| {
+        const e: errors.AppError = switch (err) {
+            error.NetworkError, error.HttpStatusError => .{ .code = .network, .title = "failed to check for rose updates" },
+            error.MissingAsset => .{ .code = .download_failed, .title = "rose release has no binary asset for this platform" },
+            error.MissingChecksum => .{ .code = .download_failed, .title = "rose release is missing SHASUMS256.txt" },
+            error.InvalidReleaseMetadata => .{ .code = .index_unavailable, .title = "invalid rose release metadata" },
+            else => .{ .code = .network, .title = "failed to check for rose updates", .detail = @errorName(err) },
+        };
+        return ctx.emitError(e);
+    };
+    defer rel.deinit(ctx.allocator);
+
+    const order = self_update.compareVersions(rel.version, constants.app_version) catch {
+        return ctx.emitError(.{
+            .code = .index_unavailable,
+            .title = "invalid version in rose release metadata",
+            .detail = rel.version,
+        });
+    };
+
+    if (order != .gt) {
+        if (ctx.json_mode) {
+            try printJsonObject(ctx, &.{
+                .{ .key = "current", .value = constants.app_version },
+                .{ .key = "latest", .value = rel.version },
+                .{ .key = "updated", .value = "false" },
+            });
+        } else {
+            try ctx.out.print("rose {s} is up to date (latest: {s})\n", .{ constants.app_version, rel.version });
+        }
+        return 0;
+    }
+
+    const self_exe = try std.process.executablePathAlloc(ctx.io, ctx.allocator);
+    defer ctx.allocator.free(self_exe);
+
+    if (ctx.dry_run) {
+        if (ctx.json_mode) {
+            try ctx.out.writeAll("{\"dry_run\":true,\"current\":");
+            try errors.writeJsonString(ctx.out, constants.app_version);
+            try ctx.out.writeAll(",\"latest\":");
+            try errors.writeJsonString(ctx.out, rel.version);
+            try ctx.out.writeAll(",\"asset\":");
+            try errors.writeJsonString(ctx.out, rel.asset_name);
+            try ctx.out.writeAll(",\"url\":");
+            try errors.writeJsonString(ctx.out, rel.asset_url);
+            try ctx.out.writeAll(",\"dest\":");
+            try errors.writeJsonString(ctx.out, self_exe);
+            try ctx.out.writeAll("}\n");
+        } else {
+            try ctx.out.print("[dry-run] update rose {s} -> {s}\n  asset: {s}\n  url:   {s}\n  dest:  {s}\n", .{
+                constants.app_version, rel.version, rel.asset_name, rel.asset_url, self_exe,
+            });
+        }
+        return 0;
+    }
+
+    if (!ctx.json_mode) {
+        try ctx.out.print("Updating rose {s} -> {s}...\n", .{ constants.app_version, rel.version });
+    }
+
+    const tmp_root = try ctx.paths.tmpDir(ctx.allocator);
+    defer ctx.allocator.free(tmp_root);
+    const stage_dir = try std.fs.path.join(ctx.allocator, &.{ tmp_root, "self-update" });
+    defer ctx.allocator.free(stage_dir);
+    Io.Dir.cwd().deleteTree(ctx.io, stage_dir) catch {};
+    defer Io.Dir.cwd().deleteTree(ctx.io, stage_dir) catch {};
+    try paths_mod.ensureDir(ctx.io, stage_dir);
+
+    const dl_path = try std.fs.path.join(ctx.allocator, &.{ stage_dir, rel.asset_name });
+    defer ctx.allocator.free(dl_path);
+
+    self_update.downloadAndVerify(ctx.allocator, ctx.io, rel, dl_path) catch |err| {
+        const e: errors.AppError = switch (err) {
+            error.ChecksumMismatch => .{ .code = .checksum_mismatch, .title = "update checksum mismatch", .detail = rel.asset_name },
+            error.NetworkError, error.HttpStatusError => .{ .code = .download_failed, .title = "failed to download rose update" },
+            else => .{ .code = .store, .title = "failed to download rose update", .detail = @errorName(err) },
+        };
+        return ctx.emitError(e);
+    };
+
+    self_update.replaceExecutable(ctx.allocator, ctx.io, dl_path) catch {
+        return ctx.emitError(.{
+            .code = .store_busy,
+            .title = "failed to replace rose executable",
+            .detail = self_exe,
+            .help = "check write permissions and close other running rose processes, then retry",
+        });
+    };
+
+    const bin_dir = try ctx.paths.binDir(ctx.allocator);
+    defer ctx.allocator.free(bin_dir);
+    var wire_res: ?WireResult = null;
+    if (model.pathIsDir(ctx.io, bin_dir)) {
+        wire_res = wireShims(ctx);
+    }
+
+    if (ctx.json_mode) {
+        try printJsonObject(ctx, &.{
+            .{ .key = "current", .value = constants.app_version },
+            .{ .key = "latest", .value = rel.version },
+            .{ .key = "path", .value = self_exe },
+            .{ .key = "updated", .value = "true" },
+        });
+    } else {
+        try ctx.out.print("Updated rose {s} -> {s} ({s})\n", .{ constants.app_version, rel.version, self_exe });
+    }
+    if (wire_res) |wr| printWireNote(ctx, wr) catch {};
     return 0;
 }
 
